@@ -1,0 +1,2575 @@
+#include <iostream>
+#include <iomanip>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <map>
+#include <list>
+#include <set>
+#include <queue>
+#include <stack>
+#include <algorithm>
+#include <numeric>
+#include <fstream>
+#include <stdexcept>
+#include <ctime>
+#include <cctype>
+#include <memory>
+#include <limits>
+#include <utility>
+using namespace std;
+
+// ============================================================================
+// Utils.h - Common types, exceptions, input helpers, templates and recursion
+// College Event Registration & Participation Management System
+// U26CS391 - Problem Solving using C++
+// ============================================================================
+
+#include <iostream>
+#include <iomanip>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <stdexcept>
+#include <algorithm>
+using namespace std;
+
+// ---------------------------------------------------------------- constants
+const int MAX_CATEGORIES = 4;
+const string CATEGORY_NAMES[MAX_CATEGORIES] = {"Technical", "Cultural", "Sports", "Academic"};
+const int LINE_WIDTH = 86;
+
+extern bool g_echoInput;   // echo typed input (used when input is redirected from a file)
+
+// ---------------------------------------------------------------- exceptions
+class ValidationError : public runtime_error {
+public:
+    explicit ValidationError(const string& msg) : runtime_error(msg) {}
+};
+
+class FileError : public runtime_error {
+public:
+    explicit FileError(const string& msg) : runtime_error("File error: " + msg) {}
+};
+
+class InputClosed : public runtime_error {
+public:
+    InputClosed() : runtime_error("Input stream closed") {}
+};
+
+// ---------------------------------------------------------------- Date structure
+struct Date {
+    int day, month, year;
+
+    Date(int d = 1, int m = 1, int y = 2000) : day(d), month(m), year(y) {}
+    Date(const Date& other) : day(other.day), month(other.month), year(other.year) {}  // copy constructor
+    Date& operator=(const Date& other) = default;
+
+    bool isValid() const;
+    bool operator<(const Date& other) const;               // operator overloading
+    bool operator==(const Date& other) const;
+    bool operator<=(const Date& other) const { return *this < other || *this == other; }
+    string toString() const;
+
+    static Date parse(const string& text);                  // DD-MM-YYYY
+    static Date today();
+};
+ostream& operator<<(ostream& os, const Date& d);
+
+// ---------------------------------------------------------------- inline helpers
+inline bool overlaps(int start1, int end1, int start2, int end2) {
+    return start1 < end2 && start2 < end1;
+}
+
+inline string trim(const string& s) {
+    size_t first = s.find_first_not_of(" \t\r\n");
+    if (first == string::npos) return "";
+    size_t last = s.find_last_not_of(" \t\r\n");
+    return s.substr(first, last - first + 1);
+}
+
+inline bool isValidId(const string& id) {
+    if (id.empty() || id.size() > 10) return false;
+    for (char c : id)
+        if (!isalnum(static_cast<unsigned char>(c))) return false;
+    return true;
+}
+
+inline int categoryIndex(const string& category) {
+    for (int i = 0; i < MAX_CATEGORIES; ++i)
+        if (CATEGORY_NAMES[i] == category) return i;
+    return -1;
+}
+
+// ---------------------------------------------------------------- function prototypes
+int parseTime(const string& text);                 // "HH:MM" -> minutes since midnight
+string timeToString(int minutes);
+bool isValidEmail(const string& email);
+bool isValidPhone(const string& phone);
+vector<string> split(const string& text, char delimiter);
+string formatMoney(double amount);
+
+// input helpers: default arguments + function overloading
+string readLine(const string& prompt, bool mandatory = true);
+int readInt(const string& prompt);
+int readInt(const string& prompt, int low, int high);
+double readDouble(const string& prompt, double low = 0.0, double high = 1000000.0);
+Date readDate(const string& prompt);
+int readTime(const string& prompt);
+bool readYesNo(const string& prompt);
+
+void printLine(char ch = '-', int width = LINE_WIDTH);
+void printHeading(const string& title);
+void printError(const string& message);
+void printSuccess(const string& message);
+
+// recursion: sum of collected amounts
+double recursiveSum(const vector<double>& values, size_t index = 0);
+
+// ---------------------------------------------------------------- templates
+// Function template + recursion: binary search on a vector of pointers sorted by ID
+template <typename T>
+int recursiveBinarySearch(const vector<T*>& items, const string& key, int low, int high) {
+    if (low > high) return -1;                       // base case: not found
+    int mid = low + (high - low) / 2;
+    const string& midKey = items[mid]->getId();
+    if (midKey == key) return mid;
+    if (key < midKey) return recursiveBinarySearch(items, key, low, mid - 1);
+    return recursiveBinarySearch(items, key, mid + 1, high);
+}
+
+// Function template: linear search of any record type that has getId()
+template <typename T>
+T* findById(const vector<T*>& items, const string& id) {
+    auto it = find_if(items.begin(), items.end(), [&id](T* item) { return item->getId() == id; });
+    return it == items.end() ? nullptr : *it;
+}
+
+// Function template with an explicit specialization for bool
+template <typename T>
+void printField(const string& label, const T& value, int width = 22) {
+    cout << "  " << left << setw(width) << label << ": " << value << "\n";
+}
+
+template <>
+inline void printField<bool>(const string& label, const bool& value, int width) {
+    cout << "  " << left << setw(width) << label << ": " << (value ? "Yes" : "No") << "\n";
+}
+
+// Class template: simple statistics over numeric values
+template <typename T>
+class Stats {
+    vector<T> values;
+public:
+    void add(const T& value) { values.push_back(value); }
+    size_t count() const { return values.size(); }
+    T total() const {
+        T sum = T();
+        for (const T& v : values) sum += v;
+        return sum;
+    }
+    T maximum() const {
+        if (values.empty()) return T();
+        return *max_element(values.begin(), values.end());
+    }
+    double average() const {
+        return values.empty() ? 0.0 : static_cast<double>(total()) / values.size();
+    }
+};
+
+// Class template specialization for string: joins labels and finds the longest
+template <>
+class Stats<string> {
+    vector<string> values;
+public:
+    void add(const string& value) { values.push_back(value); }
+    size_t count() const { return values.size(); }
+    string total() const {
+        string joined;
+        for (size_t i = 0; i < values.size(); ++i)
+            joined += (i ? ", " : "") + values[i];
+        return joined;
+    }
+    string maximum() const {
+        if (values.empty()) return "";
+        return *max_element(values.begin(), values.end(),
+                            [](const string& a, const string& b) { return a.size() < b.size(); });
+    }
+};
+
+// ============================================================================
+// Utils.cpp - Implementation of Date, input helpers and recursive functions
+// ============================================================================
+#include <ctime>
+
+bool g_echoInput = false;
+
+// ---------------------------------------------------------------- Date
+bool Date::isValid() const {
+    if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1) return false;
+    static const int daysInMonth[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int maxDay = daysInMonth[month - 1];
+    bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    if (month == 2 && leap) maxDay = 29;
+    return day <= maxDay;
+}
+
+bool Date::operator<(const Date& other) const {
+    if (year != other.year) return year < other.year;
+    if (month != other.month) return month < other.month;
+    return day < other.day;
+}
+
+bool Date::operator==(const Date& other) const {
+    return day == other.day && month == other.month && year == other.year;
+}
+
+string Date::toString() const {
+    ostringstream os;
+    os << setfill('0') << setw(2) << day << '-' << setw(2) << month << '-' << year;
+    return os.str();
+}
+
+Date Date::parse(const string& text) {
+    int d, m, y;
+    char sep1, sep2;
+    istringstream is(text);
+    if (!(is >> d >> sep1 >> m >> sep2 >> y) || sep1 != '-' || sep2 != '-')
+        throw ValidationError("Date must be in DD-MM-YYYY format (got '" + text + "')");
+    Date date(d, m, y);
+    if (!date.isValid()) throw ValidationError("Invalid calendar date '" + text + "'");
+    return date;
+}
+
+Date Date::today() {
+    time_t now = time(nullptr);
+    tm* local = localtime(&now);
+    return Date(local->tm_mday, local->tm_mon + 1, local->tm_year + 1900);
+}
+
+ostream& operator<<(ostream& os, const Date& d) {
+    return os << d.toString();
+}
+
+// ---------------------------------------------------------------- time and text helpers
+int parseTime(const string& text) {
+    int h, m;
+    char sep;
+    istringstream is(text);
+    if (!(is >> h >> sep >> m) || sep != ':' || h < 0 || h > 23 || m < 0 || m > 59)
+        throw ValidationError("Time must be HH:MM in 24-hour format (got '" + text + "')");
+    return h * 60 + m;
+}
+
+string timeToString(int minutes) {
+    ostringstream os;
+    os << setfill('0') << setw(2) << minutes / 60 << ':' << setw(2) << minutes % 60;
+    return os.str();
+}
+
+bool isValidEmail(const string& email) {
+    size_t at = email.find('@');
+    return at != string::npos && at > 0 && email.find('.', at) != string::npos
+           && email.back() != '.';
+}
+
+bool isValidPhone(const string& phone) {
+    if (phone.size() != 10) return false;
+    return all_of(phone.begin(), phone.end(), [](char c) { return isdigit(static_cast<unsigned char>(c)); });
+}
+
+vector<string> split(const string& text, char delimiter) {
+    vector<string> parts;
+    string item;
+    istringstream is(text);
+    while (getline(is, item, delimiter)) parts.push_back(item);
+    if (!text.empty() && text.back() == delimiter) parts.push_back("");
+    return parts;
+}
+
+string formatMoney(double amount) {
+    ostringstream os;
+    os << fixed << setprecision(2) << amount;
+    return os.str();
+}
+
+// ---------------------------------------------------------------- input helpers
+string readLine(const string& prompt, bool mandatory) {
+    cout << prompt;
+    string value;
+    if (!getline(cin, value)) throw InputClosed();
+    value = trim(value);
+    replace(value.begin(), value.end(), '|', '/');   // '|' is the text-file delimiter
+    if (g_echoInput) cout << value << "\n";
+    if (mandatory && value.empty()) {
+        string field = prompt.substr(0, prompt.find(':'));
+        throw ValidationError(trim(field) + " is mandatory and cannot be blank");
+    }
+    return value;
+}
+
+int readInt(const string& prompt) {
+    string text = readLine(prompt);
+    size_t used = 0;
+    int value = 0;
+    try {
+        value = stoi(text, &used);
+    } catch (const invalid_argument&) {
+        throw ValidationError("'" + text + "' is not a valid whole number");
+    } catch (const out_of_range&) {
+        throw ValidationError("'" + text + "' is too large");
+    }
+    if (used != text.size()) throw ValidationError("'" + text + "' is not a valid whole number");
+    return value;
+}
+
+int readInt(const string& prompt, int low, int high) {
+    int value = readInt(prompt);
+    if (value < low || value > high)
+        throw ValidationError("Value " + to_string(value) + " is out of range (" +
+                              to_string(low) + " to " + to_string(high) + ")");
+    return value;
+}
+
+double readDouble(const string& prompt, double low, double high) {
+    string text = readLine(prompt);
+    size_t used = 0;
+    double value = 0;
+    try {
+        value = stod(text, &used);
+    } catch (const exception&) {
+        throw ValidationError("'" + text + "' is not a valid amount");
+    }
+    if (used != text.size()) throw ValidationError("'" + text + "' is not a valid amount");
+    if (value < low || value > high)
+        throw ValidationError("Value " + formatMoney(value) + " is out of range (" +
+                              formatMoney(low) + " to " + formatMoney(high) + ")");
+    return value;
+}
+
+Date readDate(const string& prompt) { return Date::parse(readLine(prompt)); }
+
+int readTime(const string& prompt) { return parseTime(readLine(prompt)); }
+
+bool readYesNo(const string& prompt) {
+    string ans = readLine(prompt);
+    char c = static_cast<char>(tolower(ans[0]));
+    if (c != 'y' && c != 'n') throw ValidationError("Please answer y or n");
+    return c == 'y';
+}
+
+void printLine(char ch, int width) { cout << string(width, ch) << "\n"; }
+
+void printHeading(const string& title) {
+    printLine('=');
+    int pad = (LINE_WIDTH - static_cast<int>(title.size())) / 2;
+    cout << string(pad > 0 ? pad : 0, ' ') << title << "\n";
+    printLine('=');
+}
+
+void printError(const string& message) { cout << "  [ERROR] " << message << "\n"; }
+void printSuccess(const string& message) { cout << "  [OK] " << message << "\n"; }
+
+// ---------------------------------------------------------------- recursion
+double recursiveSum(const vector<double>& values, size_t index) {
+    if (index >= values.size()) return 0.0;                  // base case
+    return values[index] + recursiveSum(values, index + 1);  // recursive case
+}
+// ============================================================================
+// Models.h - Domain classes: people, venues, events, teams, sessions, records
+// ============================================================================
+
+#include <set>
+
+enum class EventStatus { OPEN, CLOSED, COMPLETED, CANCELLED };
+enum class RegStatus { CONFIRMED, WAITLISTED, CANCELLED };
+enum class ParticipationType { INDIVIDUAL, TEAM };
+
+string statusToString(EventStatus status);
+string regStatusToString(RegStatus status);
+
+class Event;   // forward declaration
+
+// ---------------------------------------------------------------- Person (abstract base)
+class Person {
+protected:
+    string id, name, email, phone;
+public:
+    Person();
+    Person(const string& id, const string& name, const string& email, const string& phone);
+    virtual ~Person() {}
+
+    const string& getId() const { return id; }
+    const string& getName() const { return name; }
+    const string& getEmail() const { return email; }
+    const string& getPhone() const { return phone; }
+
+    // setters return *this so that calls can be chained (this pointer)
+    Person& setName(const string& name);
+    Person& setEmail(const string& email);
+    Person& setPhone(const string& phone);
+
+    virtual string getRole() const = 0;          // pure virtual -> abstract class
+    virtual void display() const;
+};
+
+// ---------------------------------------------------------------- Participant (multilevel)
+class Participant : public Person {
+protected:
+    static int liveCount;                        // static data member
+public:
+    Participant(const string& id, const string& name, const string& email, const string& phone);
+    Participant(const Participant& other);       // copy constructor
+    virtual ~Participant();
+
+    virtual string getInstitution() const = 0;
+    virtual bool isEligibleFor(const Event& event) const = 0;
+    virtual char typeCode() const = 0;           // 'S' = student, 'E' = external
+    static int getLiveCount() { return liveCount; }   // static member function
+};
+
+class StudentParticipant : public Participant {
+    string department;
+    int yearOfStudy;
+public:
+    static string homeInstitution;
+    StudentParticipant(const string& id, const string& name, const string& email,
+                       const string& phone, const string& department, int year);
+    string getRole() const override { return "Student"; }
+    string getInstitution() const override { return homeInstitution; }
+    bool isEligibleFor(const Event& event) const override;
+    char typeCode() const override { return 'S'; }
+    const string& getDepartment() const { return department; }
+    int getYear() const { return yearOfStudy; }
+    void display() const override;
+};
+
+class ExternalParticipant : public Participant {
+    string institution;
+public:
+    ExternalParticipant(const string& id, const string& name, const string& email,
+                        const string& phone, const string& institution);
+    string getRole() const override { return "External"; }
+    string getInstitution() const override { return institution; }
+    bool isEligibleFor(const Event& event) const override;
+    char typeCode() const override { return 'E'; }
+    void display() const override;
+};
+
+// ---------------------------------------------------------------- Coordinator (hierarchical)
+class Coordinator : public Person {
+    string department;
+public:
+    Coordinator();
+    Coordinator(const string& id, const string& name, const string& email,
+                const string& phone, const string& department);
+    string getRole() const override { return "Coordinator"; }
+    const string& getDepartment() const { return department; }
+};
+
+// ---------------------------------------------------------------- Venue
+class Venue {
+    string id, name, location;
+    int capacity;
+public:
+    Venue();
+    Venue(const string& id, const string& name, const string& location, int capacity);
+    Venue(const Venue& other);                   // copy constructor
+    ~Venue() {}
+
+    const string& getId() const { return id; }
+    const string& getName() const { return name; }
+    const string& getLocation() const { return location; }
+    int getCapacity() const { return capacity; }
+
+    friend ostream& operator<<(ostream& os, const Venue& venue);   // friend function
+};
+
+// ---------------------------------------------------------------- Event (abstract base)
+class Event {
+protected:
+    string id, title, category, venueId;
+    Date date, deadline;
+    int startMin, endMin, capacity, filled;
+    double fee;
+    bool openToExternal;
+    EventStatus status;
+    static int totalEvents;
+public:
+    Event(const string& id, const string& title, const string& category, const Date& date,
+          int startMin, int endMin, const string& venueId, int capacity,
+          const Date& deadline, double fee, bool openToExternal);
+    virtual ~Event();
+
+    // runtime polymorphism
+    virtual ParticipationType getParticipationType() const = 0;
+    virtual double computeFee(int headCount) const = 0;
+    virtual bool isValidEntrySize(int headCount) const = 0;
+    virtual string typeName() const = 0;
+    virtual void display() const;
+
+    const string& getId() const { return id; }
+    const string& getTitle() const { return title; }
+    const string& getCategory() const { return category; }
+    const string& getVenueId() const { return venueId; }
+    const Date& getDate() const { return date; }
+    const Date& getDeadline() const { return deadline; }
+    int getStartMin() const { return startMin; }
+    int getEndMin() const { return endMin; }
+    int getCapacity() const { return capacity; }
+    int getFilled() const { return filled; }
+    int getAvailable() const { return capacity - filled; }
+    double getFee() const { return fee; }
+    bool isOpenToExternal() const { return openToExternal; }
+    EventStatus getStatus() const { return status; }
+    double utilization() const;
+
+    void setTitle(const string& t) { this->title = t; }
+    void setCapacity(int c) { this->capacity = c; }
+    void setFee(double f) { this->fee = f; }
+    void setDeadline(const Date& d) { this->deadline = d; }
+    void setFilled(int f) { this->filled = f; }
+    void restoreStatus(EventStatus s) { this->status = s; }
+
+    void changeStatus(EventStatus next);         // validates permitted transitions
+
+    Event& operator+=(int seats);                // book seats
+    Event& operator-=(int seats);                // release seats
+    bool operator<(const Event& other) const;    // chronological order
+
+    static int getTotalEvents() { return totalEvents; }
+};
+
+class IndividualEvent : public Event {
+public:
+    IndividualEvent(const string& id, const string& title, const string& category, const Date& date,
+                    int startMin, int endMin, const string& venueId, int capacity,
+                    const Date& deadline, double fee, bool openToExternal);
+    ParticipationType getParticipationType() const override { return ParticipationType::INDIVIDUAL; }
+    double computeFee(int headCount) const override;
+    bool isValidEntrySize(int headCount) const override { return headCount == 1; }
+    string typeName() const override { return "Individual"; }
+};
+
+class TeamEvent : public Event {
+    int minTeamSize, maxTeamSize;
+public:
+    TeamEvent(const string& id, const string& title, const string& category, const Date& date,
+              int startMin, int endMin, const string& venueId, int capacity,
+              const Date& deadline, double fee, bool openToExternal, int minSize, int maxSize);
+    ParticipationType getParticipationType() const override { return ParticipationType::TEAM; }
+    double computeFee(int headCount) const override;
+    bool isValidEntrySize(int headCount) const override;
+    string typeName() const override { return "Team"; }
+    void display() const override;
+    int getMinTeamSize() const { return minTeamSize; }
+    int getMaxTeamSize() const { return maxTeamSize; }
+};
+
+// ---------------------------------------------------------------- simple records (structures)
+struct Team {
+    string id, name, eventId, leaderId;
+    vector<string> memberIds;
+    bool hasMember(const string& participantId) const {
+        return find(memberIds.begin(), memberIds.end(), participantId) != memberIds.end();
+    }
+};
+
+struct Session {
+    string id, eventId, title, venueId, coordinatorId, resources;
+    Date date;
+    int startMin = 0, endMin = 0;
+};
+
+class Registration {
+public:
+    string regId, eventId, entrantId;
+    bool isTeam = false;
+    int headCount = 1;
+    double fee = 0.0, paid = 0.0;
+    RegStatus status = RegStatus::CONFIRMED;
+    Date regDate;
+    set<string> attendedSessions;
+
+    double balance() const { return status == RegStatus::CONFIRMED ? fee - paid : 0.0; }   // only confirmed entries are billed
+    void pay(double amount);
+};
+
+struct Result {
+    string eventId, entrantId;
+    double score = 0.0;
+    int rank = 0;
+    bool approved = false;
+    bool operator>(const Result& other) const { return score > other.score; }
+};
+
+// ============================================================================
+// Models.cpp - Implementation of domain classes
+// ============================================================================
+
+int Participant::liveCount = 0;
+int Event::totalEvents = 0;
+string StudentParticipant::homeInstitution = "Home College";
+
+string statusToString(EventStatus status) {
+    switch (status) {
+        case EventStatus::OPEN:      return "OPEN";
+        case EventStatus::CLOSED:    return "CLOSED";
+        case EventStatus::COMPLETED: return "COMPLETED";
+        case EventStatus::CANCELLED: return "CANCELLED";
+    }
+    return "UNKNOWN";
+}
+
+string regStatusToString(RegStatus status) {
+    switch (status) {
+        case RegStatus::CONFIRMED:  return "CONFIRMED";
+        case RegStatus::WAITLISTED: return "WAITLISTED";
+        case RegStatus::CANCELLED:  return "CANCELLED";
+    }
+    return "UNKNOWN";
+}
+
+// ---------------------------------------------------------------- Person
+Person::Person() : id(""), name(""), email(""), phone("") {}
+
+Person::Person(const string& id, const string& name, const string& email, const string& phone)
+    : id(id), name(name), email(email), phone(phone) {}
+
+Person& Person::setName(const string& name) { this->name = name; return *this; }
+Person& Person::setEmail(const string& email) { this->email = email; return *this; }
+Person& Person::setPhone(const string& phone) { this->phone = phone; return *this; }
+
+void Person::display() const {
+    printField("ID", id);
+    printField("Name", name);
+    printField("Role", getRole());
+    printField("Email", email);
+    printField("Phone", phone);
+}
+
+// ---------------------------------------------------------------- Participant
+Participant::Participant(const string& id, const string& name, const string& email, const string& phone)
+    : Person(id, name, email, phone) { ++liveCount; }
+
+Participant::Participant(const Participant& other) : Person(other) { ++liveCount; }
+
+Participant::~Participant() { --liveCount; }
+
+StudentParticipant::StudentParticipant(const string& id, const string& name, const string& email,
+                                       const string& phone, const string& department, int year)
+    : Participant(id, name, email, phone), department(department), yearOfStudy(year) {}
+
+bool StudentParticipant::isEligibleFor(const Event&) const {
+    return yearOfStudy >= 1 && yearOfStudy <= 4;   // every enrolled student may take part
+}
+
+void StudentParticipant::display() const {
+    Person::display();
+    printField("Institution", getInstitution());
+    printField("Department", department);
+    printField("Year of study", yearOfStudy);
+}
+
+ExternalParticipant::ExternalParticipant(const string& id, const string& name, const string& email,
+                                         const string& phone, const string& institution)
+    : Participant(id, name, email, phone), institution(institution) {}
+
+bool ExternalParticipant::isEligibleFor(const Event& event) const {
+    return event.isOpenToExternal();
+}
+
+void ExternalParticipant::display() const {
+    Person::display();
+    printField("Institution", institution);
+}
+
+// ---------------------------------------------------------------- Coordinator
+Coordinator::Coordinator() : Person(), department("") {}
+
+Coordinator::Coordinator(const string& id, const string& name, const string& email,
+                         const string& phone, const string& department)
+    : Person(id, name, email, phone), department(department) {}
+
+// ---------------------------------------------------------------- Venue
+Venue::Venue() : id(""), name(""), location(""), capacity(0) {}
+
+Venue::Venue(const string& id, const string& name, const string& location, int capacity)
+    : id(id), name(name), location(location), capacity(capacity) {}
+
+Venue::Venue(const Venue& other)
+    : id(other.id), name(other.name), location(other.location), capacity(other.capacity) {}
+
+ostream& operator<<(ostream& os, const Venue& v) {
+    os << left << setw(8) << v.id << setw(24) << v.name << setw(22) << v.location
+       << right << setw(8) << v.capacity;
+    return os;
+}
+
+// ---------------------------------------------------------------- Event
+Event::Event(const string& id, const string& title, const string& category, const Date& date,
+             int startMin, int endMin, const string& venueId, int capacity,
+             const Date& deadline, double fee, bool openToExternal)
+    : id(id), title(title), category(category), venueId(venueId), date(date), deadline(deadline),
+      startMin(startMin), endMin(endMin), capacity(capacity), filled(0), fee(fee),
+      openToExternal(openToExternal), status(EventStatus::OPEN) {
+    ++totalEvents;
+}
+
+Event::~Event() { --totalEvents; }
+
+double Event::utilization() const {
+    return capacity == 0 ? 0.0 : 100.0 * filled / capacity;
+}
+
+void Event::display() const {
+    printField("Event ID", id);
+    printField("Title", title);
+    printField("Category", category);
+    printField("Participation type", typeName());
+    printField("Date", date);
+    printField("Time", timeToString(startMin) + " - " + timeToString(endMin));
+    printField("Venue", venueId);
+    printField("Capacity (filled)", to_string(capacity) + " (" + to_string(filled) + ")");
+    printField("Registration deadline", deadline);
+    printField("Fee (Rs.)", formatMoney(fee));
+    printField("Open to external", openToExternal);
+    printField("Status", statusToString(status));
+}
+
+void Event::changeStatus(EventStatus next) {
+    bool allowed = false;
+    switch (status) {
+        case EventStatus::OPEN:
+            allowed = (next == EventStatus::CLOSED || next == EventStatus::CANCELLED); break;
+        case EventStatus::CLOSED:
+            allowed = (next == EventStatus::OPEN || next == EventStatus::COMPLETED ||
+                       next == EventStatus::CANCELLED); break;
+        case EventStatus::COMPLETED:
+        case EventStatus::CANCELLED:
+            allowed = false; break;
+    }
+    if (!allowed)
+        throw ValidationError("Status change " + statusToString(status) + " -> " +
+                              statusToString(next) + " is not permitted for event " + id);
+    status = next;
+}
+
+Event& Event::operator+=(int seats) {
+    if (seats <= 0 || filled + seats > capacity)
+        throw ValidationError("Cannot book " + to_string(seats) + " seat(s); only " +
+                              to_string(getAvailable()) + " available");
+    filled += seats;
+    return *this;
+}
+
+Event& Event::operator-=(int seats) {
+    filled = max(0, filled - seats);
+    return *this;
+}
+
+bool Event::operator<(const Event& other) const {
+    if (!(date == other.date)) return date < other.date;
+    return startMin < other.startMin;
+}
+
+IndividualEvent::IndividualEvent(const string& id, const string& title, const string& category,
+                                 const Date& date, int startMin, int endMin, const string& venueId,
+                                 int capacity, const Date& deadline, double fee, bool openToExternal)
+    : Event(id, title, category, date, startMin, endMin, venueId, capacity, deadline, fee, openToExternal) {}
+
+double IndividualEvent::computeFee(int) const { return fee; }
+
+TeamEvent::TeamEvent(const string& id, const string& title, const string& category, const Date& date,
+                     int startMin, int endMin, const string& venueId, int capacity,
+                     const Date& deadline, double fee, bool openToExternal, int minSize, int maxSize)
+    : Event(id, title, category, date, startMin, endMin, venueId, capacity, deadline, fee, openToExternal),
+      minTeamSize(minSize), maxTeamSize(maxSize) {}
+
+double TeamEvent::computeFee(int headCount) const { return fee * headCount; }   // fee per member
+
+bool TeamEvent::isValidEntrySize(int headCount) const {
+    return headCount >= minTeamSize && headCount <= maxTeamSize;
+}
+
+void TeamEvent::display() const {
+    Event::display();
+    printField("Team size", to_string(minTeamSize) + " to " + to_string(maxTeamSize) + " members");
+}
+
+// ---------------------------------------------------------------- Registration
+void Registration::pay(double amount) {
+    if (status != RegStatus::CONFIRMED)
+        throw ValidationError("Registration " + regId + " is " + regStatusToString(status) + "; payment not accepted");
+    if (amount <= 0) throw ValidationError("Payment amount must be greater than zero");
+    if (balance() < 0.005)
+        throw ValidationError("Registration " + regId + " is already fully paid");
+    if (amount > balance() + 0.005)
+        throw ValidationError("Amount Rs." + formatMoney(amount) + " exceeds the outstanding balance of Rs." +
+                              formatMoney(balance()));
+    paid += amount;
+}
+// ============================================================================
+// EventManager.h - Central controller that owns and validates all records
+// ============================================================================
+
+#include <map>
+#include <list>
+#include <set>
+#include <queue>
+#include <stack>
+
+// function pointer types used for filtering and sorting
+typedef bool (*EventFilter)(const Event*, const string&);
+typedef bool (*EventComparator)(const Event*, const Event*);
+
+class EventManager {
+    map<string, Venue> venues;                 // venueId -> venue
+    vector<Event*> events;                     // polymorphic, owned (dynamic memory)
+    vector<Participant*> participants;         // owned, kept sorted by ID
+    vector<Coordinator> coordinators;
+    map<string, Team> teams;                   // teamId -> team
+    list<Session> sessions;
+    vector<Registration> registrations;
+    vector<Result> results;
+    set<string> registrationKeys;              // "eventId#entrantId" -> prevents duplicates
+    map<string, queue<string>> waitlists;      // eventId -> FIFO queue of waitlisted regIds
+    stack<string> activityLog;                 // latest action on top
+    int nextRegNo;
+
+    void log(const string& message) { activityLog.push(message); }
+    void validateNewEvent(const Event& e) const;
+    string findScheduleConflict(const string& personId, const Event& e) const;
+    vector<string> personsOf(const Registration& r) const;
+    void promoteFromWaitlist(Event* e);
+    void rankResults(const string& eventId);
+
+public:
+    static double minAttendancePercent;        // configurable certificate rule
+
+    EventManager();
+    ~EventManager();
+    EventManager(const EventManager&) = delete;
+    EventManager& operator=(const EventManager&) = delete;
+
+    // venues
+    void addVenue(const Venue& venue);
+    const Venue* findVenue(const string& id) const;
+
+    // events
+    void addEvent(Event* event);
+    Event* findEvent(const string& id) const;
+    void modifyEvent(const string& id, const string& title, int capacity, double fee, const Date& deadline);
+    void changeEventStatus(const string& id, EventStatus next);
+    vector<Event*> filterEvents(EventFilter filter, const string& key) const;
+    vector<Event*> sortedEvents(EventComparator compare) const;
+
+    // participants and coordinators
+    void addParticipant(Participant* participant);
+    Participant* findParticipant(const string& id) const;
+    void updateParticipant(const string& id, const string& name, const string& email, const string& phone);
+    vector<Participant*> participantsSortedByName() const;
+    void addCoordinator(const Coordinator& coordinator);
+    const Coordinator* findCoordinator(const string& id) const;
+
+    // teams and registrations
+    void createTeam(const Team& team);
+    const Team* findTeam(const string& id) const;
+    string registerEntrant(const string& eventId, const string& entrantId);
+    double cancelRegistration(const string& regId);
+    void recordPayment(const string& regId, double amount);
+    Registration* findRegistration(const string& regId);
+    int waitlistPosition(const string& regId) const;
+
+    // sessions, attendance, results
+    void addSession(const Session& session);
+    void markAttendance(const string& sessionId, const string& regId);
+    int sessionCount(const string& eventId) const;
+    void recordResult(const string& eventId, const string& entrantId, double score);
+    void approveResults(const string& eventId);
+    bool isCertificateEligible(const Registration& r) const;
+    double attendancePercent(const Registration& r) const;
+    string entrantName(const string& entrantId) const;
+
+    // listings
+    void listVenues() const;
+    void listEvents(const vector<Event*>& list) const;
+    void listParticipants(const vector<Participant*>& list) const;
+    void listCoordinators() const;
+    void listTeams() const;
+    void listSessions() const;
+    void listRegistrations(const string& eventId = "") const;
+    void showRecentActivity(int count = 5) const;
+
+    const vector<Event*>& getEvents() const { return events; }
+    const vector<Participant*>& getParticipants() const { return participants; }
+
+    friend class ReportGenerator;              // friend classes: controlled access to private data
+    friend class FileManager;
+};
+
+// filter and comparator functions selected through function pointers
+bool filterByCategory(const Event* e, const string& key);
+bool filterByStatus(const Event* e, const string& key);
+bool filterByDate(const Event* e, const string& key);
+bool compareByDate(const Event* a, const Event* b);
+bool compareByTitle(const Event* a, const Event* b);
+bool compareBySeatsLeft(const Event* a, const Event* b);
+
+// ============================================================================
+// EventManager.cpp - Business rules, validation and listings
+// ============================================================================
+
+double EventManager::minAttendancePercent = 75.0;
+
+EventManager::EventManager() : nextRegNo(1) {}
+
+EventManager::~EventManager() {
+    for (Event* e : events) delete e;              // release dynamically allocated events
+    for (Participant* p : participants) delete p;
+}
+
+// ============================================================ venues
+void EventManager::addVenue(const Venue& venue) {
+    if (!isValidId(venue.getId())) throw ValidationError("Venue ID must be 1-10 letters or digits");
+    if (venues.count(venue.getId())) throw ValidationError("Venue ID " + venue.getId() + " already exists");
+    if (venue.getCapacity() <= 0) throw ValidationError("Venue capacity must be greater than zero");
+    venues.insert(make_pair(venue.getId(), venue));
+    log("Venue " + venue.getId() + " added");
+}
+
+const Venue* EventManager::findVenue(const string& id) const {
+    auto it = venues.find(id);
+    return it == venues.end() ? nullptr : &it->second;
+}
+
+// ============================================================ events
+void EventManager::validateNewEvent(const Event& e) const {
+    if (!isValidId(e.getId())) throw ValidationError("Event ID must be 1-10 letters or digits");
+    if (findEvent(e.getId())) throw ValidationError("Event ID " + e.getId() + " already exists");
+    if (categoryIndex(e.getCategory()) < 0) throw ValidationError("Unknown category " + e.getCategory());
+    const Venue* v = findVenue(e.getVenueId());
+    if (!v) throw ValidationError("Venue " + e.getVenueId() + " does not exist");
+    if (e.getStartMin() >= e.getEndMin()) throw ValidationError("End time must be later than start time");
+    if (e.getCapacity() <= 0) throw ValidationError("Event capacity must be greater than zero");
+    if (e.getCapacity() > v->getCapacity())
+        throw ValidationError("Event capacity " + to_string(e.getCapacity()) + " exceeds venue capacity of " +
+                              to_string(v->getCapacity()));
+    if (e.getDate() < e.getDeadline())
+        throw ValidationError("Registration deadline must be on or before the event date");
+    if (e.getDeadline() < Date::today())
+        throw ValidationError("Registration deadline " + e.getDeadline().toString() + " is already past");
+    if (e.getFee() < 0) throw ValidationError("Fee cannot be negative");
+    if (const TeamEvent* te = dynamic_cast<const TeamEvent*>(&e)) {
+        if (te->getMinTeamSize() < 2 || te->getMinTeamSize() > te->getMaxTeamSize())
+            throw ValidationError("Team size must satisfy 2 <= minimum <= maximum");
+    }
+    for (const Event* other : events) {          // venue/time-slot overlap check
+        if (other->getStatus() == EventStatus::CANCELLED) continue;
+        if (other->getVenueId() == e.getVenueId() && other->getDate() == e.getDate() &&
+            overlaps(other->getStartMin(), other->getEndMin(), e.getStartMin(), e.getEndMin()))
+            throw ValidationError("Venue " + e.getVenueId() + " is already booked for " + other->getId() +
+                                  " on " + other->getDate().toString() + " (" + timeToString(other->getStartMin()) +
+                                  "-" + timeToString(other->getEndMin()) + ")");
+    }
+    for (const Session& s : sessions) {
+        if (s.venueId == e.getVenueId() && s.date == e.getDate() &&
+            overlaps(s.startMin, s.endMin, e.getStartMin(), e.getEndMin()))
+            throw ValidationError("Venue " + e.getVenueId() + " is used by session " + s.id + " at that time");
+    }
+}
+
+void EventManager::addEvent(Event* event) {
+    try {
+        validateNewEvent(*event);
+    } catch (...) {
+        delete event;      // free the dynamically created object ...
+        throw;             // ... and rethrow the same exception to the caller
+    }
+    events.push_back(event);
+    log("Event " + event->getId() + " created");
+}
+
+Event* EventManager::findEvent(const string& id) const {
+    return findById(events, id);                 // function template
+}
+
+void EventManager::modifyEvent(const string& id, const string& title, int capacity, double fee,
+                               const Date& deadline) {
+    Event* e = findEvent(id);
+    if (!e) throw ValidationError("Event " + id + " not found");
+    if (e->getStatus() == EventStatus::COMPLETED || e->getStatus() == EventStatus::CANCELLED)
+        throw ValidationError("Completed or cancelled events cannot be modified");
+    if (title.empty()) throw ValidationError("Title cannot be blank");
+    const Venue* v = findVenue(e->getVenueId());
+    if (capacity < e->getFilled())
+        throw ValidationError("Capacity cannot be below the " + to_string(e->getFilled()) + " seats already filled");
+    if (v && capacity > v->getCapacity())
+        throw ValidationError("Capacity exceeds venue capacity of " + to_string(v->getCapacity()));
+    if (fee < 0) throw ValidationError("Fee cannot be negative");
+    if (e->getDate() < deadline) throw ValidationError("Deadline must be on or before the event date");
+    bool feeChanged = fee != e->getFee();
+    bool hasRegistrations = any_of(registrations.begin(), registrations.end(), [&](const Registration& r) {
+        return r.eventId == id && r.status != RegStatus::CANCELLED;
+    });
+    if (feeChanged && hasRegistrations)
+        throw ValidationError("Fee cannot be changed after registrations have been taken");
+    e->setTitle(title);
+    e->setCapacity(capacity);
+    e->setFee(fee);
+    e->setDeadline(deadline);
+    log("Event " + id + " modified");
+    promoteFromWaitlist(e);                       // extra capacity may admit waitlisted entries
+}
+
+void EventManager::changeEventStatus(const string& id, EventStatus next) {
+    Event* e = findEvent(id);
+    if (!e) throw ValidationError("Event " + id + " not found");
+    e->changeStatus(next);
+    log("Event " + id + " status -> " + statusToString(next));
+}
+
+vector<Event*> EventManager::filterEvents(EventFilter filter, const string& key) const {
+    vector<Event*> matches;
+    for (Event* e : events)
+        if (filter(e, key)) matches.push_back(e);   // call through function pointer
+    return matches;
+}
+
+vector<Event*> EventManager::sortedEvents(EventComparator compare) const {
+    vector<Event*> copy(events);
+    sort(copy.begin(), copy.end(), compare);
+    return copy;
+}
+
+// ============================================================ participants
+void EventManager::addParticipant(Participant* p) {
+    try {
+        if (!isValidId(p->getId())) throw ValidationError("Participant ID must be 1-10 letters or digits");
+        if (findParticipant(p->getId()) || teams.count(p->getId()))
+            throw ValidationError("ID " + p->getId() + " is already in use");
+        if (!isValidEmail(p->getEmail())) throw ValidationError("Invalid email address " + p->getEmail());
+        if (!isValidPhone(p->getPhone())) throw ValidationError("Phone number must have exactly 10 digits");
+        for (const Participant* other : participants)
+            if (other->getEmail() == p->getEmail())
+                throw ValidationError("Email " + p->getEmail() + " is already registered to " + other->getId());
+    } catch (...) {
+        delete p;
+        throw;
+    }
+    participants.push_back(p);
+    sort(participants.begin(), participants.end(),
+         [](const Participant* a, const Participant* b) { return a->getId() < b->getId(); });
+    log("Participant " + p->getId() + " registered");
+}
+
+Participant* EventManager::findParticipant(const string& id) const {
+    int index = recursiveBinarySearch(participants, id, 0, static_cast<int>(participants.size()) - 1);
+    return index < 0 ? nullptr : participants[index];
+}
+
+void EventManager::updateParticipant(const string& id, const string& name, const string& email,
+                                     const string& phone) {
+    Participant* p = findParticipant(id);
+    if (!p) throw ValidationError("Participant " + id + " not found");
+    string newName = name.empty() ? p->getName() : name;
+    string newEmail = email.empty() ? p->getEmail() : email;
+    string newPhone = phone.empty() ? p->getPhone() : phone;
+    if (!isValidEmail(newEmail)) throw ValidationError("Invalid email address " + newEmail);
+    if (!isValidPhone(newPhone)) throw ValidationError("Phone number must have exactly 10 digits");
+    for (const Participant* other : participants)
+        if (other != p && other->getEmail() == newEmail)
+            throw ValidationError("Email " + newEmail + " is already registered to " + other->getId());
+    p->setName(newName).setEmail(newEmail).setPhone(newPhone);   // chained via this pointer
+    log("Participant " + id + " updated");
+}
+
+vector<Participant*> EventManager::participantsSortedByName() const {
+    vector<Participant*> copy(participants);
+    sort(copy.begin(), copy.end(),
+         [](const Participant* a, const Participant* b) { return a->getName() < b->getName(); });
+    return copy;
+}
+
+void EventManager::addCoordinator(const Coordinator& c) {
+    if (!isValidId(c.getId())) throw ValidationError("Coordinator ID must be 1-10 letters or digits");
+    if (findCoordinator(c.getId())) throw ValidationError("Coordinator ID " + c.getId() + " already exists");
+    if (!isValidEmail(c.getEmail())) throw ValidationError("Invalid email address " + c.getEmail());
+    if (!isValidPhone(c.getPhone())) throw ValidationError("Phone number must have exactly 10 digits");
+    coordinators.push_back(c);
+    log("Coordinator " + c.getId() + " added");
+}
+
+const Coordinator* EventManager::findCoordinator(const string& id) const {
+    for (vector<Coordinator>::const_iterator it = coordinators.begin(); it != coordinators.end(); ++it)
+        if (it->getId() == id) return &(*it);
+    return nullptr;
+}
+
+// ============================================================ teams
+void EventManager::createTeam(const Team& t) {
+    if (!isValidId(t.id)) throw ValidationError("Team ID must be 1-10 letters or digits");
+    if (teams.count(t.id) || findParticipant(t.id)) throw ValidationError("ID " + t.id + " is already in use");
+    Event* e = findEvent(t.eventId);
+    if (!e) throw ValidationError("Event " + t.eventId + " not found");
+    TeamEvent* te = dynamic_cast<TeamEvent*>(e);
+    if (!te) throw ValidationError("Event " + t.eventId + " is an individual event; teams are not allowed");
+    int size = static_cast<int>(t.memberIds.size());
+    if (!te->isValidEntrySize(size))
+        throw ValidationError("Team size must be between " + to_string(te->getMinTeamSize()) + " and " +
+                              to_string(te->getMaxTeamSize()) + " members");
+    set<string> unique(t.memberIds.begin(), t.memberIds.end());
+    if (static_cast<int>(unique.size()) != size) throw ValidationError("A member is listed more than once");
+    if (!t.hasMember(t.leaderId)) throw ValidationError("Team leader " + t.leaderId + " must be one of the members");
+    for (const string& memberId : t.memberIds) {
+        Participant* p = findParticipant(memberId);
+        if (!p) throw ValidationError("Participant " + memberId + " not found");
+        if (!p->isEligibleFor(*e))
+            throw ValidationError(p->getName() + " (" + memberId + ") is not eligible: event is for home-college students only");
+        for (const auto& entry : teams)
+            if (entry.second.eventId == t.eventId && entry.second.hasMember(memberId))
+                throw ValidationError(memberId + " is already in team " + entry.first + " for this event");
+    }
+    teams[t.id] = t;
+    log("Team " + t.id + " created for " + t.eventId);
+}
+
+const Team* EventManager::findTeam(const string& id) const {
+    auto it = teams.find(id);
+    return it == teams.end() ? nullptr : &it->second;
+}
+
+// ============================================================ registrations
+vector<string> EventManager::personsOf(const Registration& r) const {
+    if (!r.isTeam) return vector<string>(1, r.entrantId);
+    const Team* t = findTeam(r.entrantId);
+    return t ? t->memberIds : vector<string>();
+}
+
+string EventManager::findScheduleConflict(const string& personId, const Event& e) const {
+    for (const Registration& r : registrations) {
+        if (r.status == RegStatus::CANCELLED || r.eventId == e.getId()) continue;
+        vector<string> people = personsOf(r);
+        if (find(people.begin(), people.end(), personId) == people.end()) continue;
+        const Event* other = findEvent(r.eventId);
+        if (other && other->getDate() == e.getDate() &&
+            overlaps(other->getStartMin(), other->getEndMin(), e.getStartMin(), e.getEndMin()))
+            return other->getId();
+    }
+    return "";
+}
+
+string EventManager::registerEntrant(const string& eventId, const string& entrantId) {
+    Event* e = findEvent(eventId);
+    if (!e) throw ValidationError("Event " + eventId + " not found");
+    if (e->getStatus() != EventStatus::OPEN)
+        throw ValidationError("Registrations for " + eventId + " are not open (status " + statusToString(e->getStatus()) + ")");
+    if (e->getDeadline() < Date::today())
+        throw ValidationError("Registration deadline " + e->getDeadline().toString() + " has passed");
+    string key = eventId + "#" + entrantId;
+    if (registrationKeys.count(key))
+        throw ValidationError(entrantId + " is already registered for " + eventId);
+
+    Registration r;
+    r.eventId = eventId;
+    r.entrantId = entrantId;
+    if (e->getParticipationType() == ParticipationType::TEAM) {
+        const Team* t = findTeam(entrantId);
+        if (!t) throw ValidationError(eventId + " is a team event; team " + entrantId + " not found");
+        if (t->eventId != eventId) throw ValidationError("Team " + entrantId + " was formed for event " + t->eventId);
+        r.isTeam = true;
+        r.headCount = static_cast<int>(t->memberIds.size());
+    } else {
+        Participant* p = findParticipant(entrantId);
+        if (!p) throw ValidationError("Participant " + entrantId + " not found");
+        if (!p->isEligibleFor(*e))
+            throw ValidationError(p->getName() + " is not eligible: " + eventId + " is for home-college students only");
+        r.headCount = 1;
+    }
+    if (!e->isValidEntrySize(r.headCount)) throw ValidationError("Entry size not allowed for this event");
+    for (const string& person : personsOf(r)) {
+        string clash = findScheduleConflict(person, *e);
+        if (!clash.empty())
+            throw ValidationError("Schedule conflict: " + person + " is already registered for " + clash +
+                                  " at an overlapping time");
+    }
+    r.fee = e->computeFee(r.headCount);           // runtime polymorphism
+    r.regDate = Date::today();
+    ostringstream id;
+    id << 'R' << setfill('0') << setw(3) << nextRegNo++;
+    r.regId = id.str();
+    if (e->getAvailable() >= r.headCount) {
+        r.status = RegStatus::CONFIRMED;
+        *e += r.headCount;                        // overloaded operator books the seats
+    } else {
+        r.status = RegStatus::WAITLISTED;
+        waitlists[eventId].push(r.regId);
+    }
+    registrations.push_back(r);
+    registrationKeys.insert(key);
+    log("Registration " + r.regId + " (" + entrantId + " -> " + eventId + ") " + regStatusToString(r.status));
+    return r.regId;
+}
+
+int EventManager::waitlistPosition(const string& regId) const {
+    for (const auto& entry : waitlists) {
+        queue<string> q = entry.second;           // copy, then walk the queue
+        int position = 1;
+        while (!q.empty()) {
+            if (q.front() == regId) return position;
+            q.pop();
+            ++position;
+        }
+    }
+    return 0;
+}
+
+void EventManager::promoteFromWaitlist(Event* e) {
+    queue<string>& q = waitlists[e->getId()];
+    while (!q.empty()) {
+        Registration* w = findRegistration(q.front());
+        if (!w || w->status != RegStatus::WAITLISTED) { q.pop(); continue; }
+        if (e->getAvailable() < w->headCount) break;   // keep first-come-first-served order
+        w->status = RegStatus::CONFIRMED;
+        *e += w->headCount;
+        q.pop();
+        log("Waitlisted " + w->regId + " promoted to CONFIRMED");
+    }
+}
+
+double EventManager::cancelRegistration(const string& regId) {
+    Registration* r = findRegistration(regId);
+    if (!r) throw ValidationError("Registration " + regId + " not found");
+    if (r->status == RegStatus::CANCELLED) throw ValidationError("Registration " + regId + " is already cancelled");
+    if (!r->attendedSessions.empty())
+        throw ValidationError("Attendance is already recorded; " + regId + " cannot be cancelled");
+    Event* e = findEvent(r->eventId);
+    if (e && e->getStatus() == EventStatus::COMPLETED)
+        throw ValidationError("Event " + r->eventId + " is completed; registration cannot be cancelled");
+    double refund = r->paid;
+    bool wasConfirmed = (r->status == RegStatus::CONFIRMED);
+    r->status = RegStatus::CANCELLED;
+    r->paid = 0.0;
+    registrationKeys.erase(r->eventId + "#" + r->entrantId);
+    log("Registration " + regId + " cancelled");
+    if (wasConfirmed && e) {
+        *e -= r->headCount;                       // release seats
+        promoteFromWaitlist(e);
+    }
+    return refund;
+}
+
+void EventManager::recordPayment(const string& regId, double amount) {
+    Registration* r = findRegistration(regId);
+    if (!r) throw ValidationError("Registration " + regId + " not found");
+    r->pay(amount);
+    log("Payment Rs." + formatMoney(amount) + " recorded for " + regId);
+}
+
+Registration* EventManager::findRegistration(const string& regId) {
+    auto it = find_if(registrations.begin(), registrations.end(),
+                      [&regId](const Registration& r) { return r.regId == regId; });
+    return it == registrations.end() ? nullptr : &(*it);
+}
+
+// ============================================================ sessions and attendance
+void EventManager::addSession(const Session& s) {
+    if (!isValidId(s.id)) throw ValidationError("Session ID must be 1-10 letters or digits");
+    for (const Session& other : sessions)
+        if (other.id == s.id) throw ValidationError("Session ID " + s.id + " already exists");
+    Event* e = findEvent(s.eventId);
+    if (!e) throw ValidationError("Event " + s.eventId + " not found");
+    if (e->getStatus() == EventStatus::COMPLETED || e->getStatus() == EventStatus::CANCELLED)
+        throw ValidationError("Sessions cannot be added to a completed or cancelled event");
+    const Venue* v = findVenue(s.venueId);
+    if (!v) throw ValidationError("Venue " + s.venueId + " not found");
+    if (!findCoordinator(s.coordinatorId)) throw ValidationError("Coordinator " + s.coordinatorId + " not found");
+    if (s.startMin >= s.endMin) throw ValidationError("End time must be later than start time");
+    if (v->getCapacity() < e->getCapacity())
+        throw ValidationError("Venue " + s.venueId + " (" + to_string(v->getCapacity()) +
+                              " seats) is smaller than the event capacity");
+    for (const Session& other : sessions) {
+        if (other.date == s.date && overlaps(other.startMin, other.endMin, s.startMin, s.endMin)) {
+            if (other.venueId == s.venueId)
+                throw ValidationError("Venue conflict with session " + other.id + " (" +
+                                      timeToString(other.startMin) + "-" + timeToString(other.endMin) + ")");
+            if (other.coordinatorId == s.coordinatorId)
+                throw ValidationError("Coordinator " + s.coordinatorId + " is already assigned to session " + other.id);
+        }
+    }
+    for (const Event* other : events) {
+        if (other->getId() == s.eventId || other->getStatus() == EventStatus::CANCELLED) continue;
+        if (other->getVenueId() == s.venueId && other->getDate() == s.date &&
+            overlaps(other->getStartMin(), other->getEndMin(), s.startMin, s.endMin))
+            throw ValidationError("Venue " + s.venueId + " is booked for event " + other->getId() + " at that time");
+    }
+    sessions.push_back(s);
+    log("Session " + s.id + " scheduled for " + s.eventId);
+}
+
+void EventManager::markAttendance(const string& sessionId, const string& regId) {
+    auto sit = find_if(sessions.begin(), sessions.end(), [&](const Session& s) { return s.id == sessionId; });
+    if (sit == sessions.end()) throw ValidationError("Session " + sessionId + " not found");
+    Registration* r = findRegistration(regId);
+    if (!r) throw ValidationError("Registration " + regId + " not found");
+    if (r->status != RegStatus::CONFIRMED)
+        throw ValidationError("Only CONFIRMED registrations can be marked present (" + regId + " is " +
+                              regStatusToString(r->status) + ")");
+    if (r->eventId != sit->eventId)
+        throw ValidationError("Session " + sessionId + " belongs to " + sit->eventId + ", not " + r->eventId);
+    const Event* e = findEvent(r->eventId);
+    if (e && (e->getStatus() == EventStatus::CANCELLED || e->getStatus() == EventStatus::COMPLETED))
+        throw ValidationError("Attendance is locked for a " + statusToString(e->getStatus()) + " event");
+    if (r->attendedSessions.count(sessionId))
+        throw ValidationError("Attendance for " + regId + " in session " + sessionId + " is already recorded");
+    r->attendedSessions.insert(sessionId);
+    log("Attendance: " + regId + " present in " + sessionId);
+}
+
+int EventManager::sessionCount(const string& eventId) const {
+    return static_cast<int>(count_if(sessions.begin(), sessions.end(),
+                                     [&](const Session& s) { return s.eventId == eventId; }));
+}
+
+double EventManager::attendancePercent(const Registration& r) const {
+    int total = sessionCount(r.eventId);
+    return total == 0 ? 0.0 : 100.0 * r.attendedSessions.size() / total;
+}
+
+bool EventManager::isCertificateEligible(const Registration& r) const {
+    const Event* e = findEvent(r.eventId);
+    return r.status == RegStatus::CONFIRMED && e && e->getStatus() == EventStatus::COMPLETED &&
+           sessionCount(r.eventId) > 0 && attendancePercent(r) >= minAttendancePercent;
+}
+
+// ============================================================ results
+void EventManager::recordResult(const string& eventId, const string& entrantId, double score) {
+    Event* e = findEvent(eventId);
+    if (!e) throw ValidationError("Event " + eventId + " not found");
+    if (e->getStatus() != EventStatus::COMPLETED)
+        throw ValidationError("Results can be recorded only after " + eventId + " is COMPLETED");
+    if (score < 0 || score > 100) throw ValidationError("Score must be between 0 and 100");
+    auto reg = find_if(registrations.begin(), registrations.end(), [&](const Registration& r) {
+        return r.eventId == eventId && r.entrantId == entrantId && r.status == RegStatus::CONFIRMED;
+    });
+    if (reg == registrations.end()) throw ValidationError(entrantId + " has no confirmed registration for " + eventId);
+    if (reg->attendedSessions.empty()) throw ValidationError(entrantId + " did not attend any session of " + eventId);
+    for (const Result& res : results) {
+        if (res.eventId != eventId) continue;
+        if (res.approved) throw ValidationError("Results for " + eventId + " are already approved and locked");
+        if (res.entrantId == entrantId) throw ValidationError("Result for " + entrantId + " is already recorded");
+    }
+    Result res;
+    res.eventId = eventId;
+    res.entrantId = entrantId;
+    res.score = score;
+    results.push_back(res);
+    rankResults(eventId);
+    log("Result recorded: " + entrantId + " scored " + formatMoney(score) + " in " + eventId);
+}
+
+void EventManager::rankResults(const string& eventId) {
+    sort(results.begin(), results.end(), [](const Result& a, const Result& b) {
+        if (a.eventId != b.eventId) return a.eventId < b.eventId;
+        return a > b;                             // overloaded operator> : higher score first
+    });
+    int position = 0;
+    const Result* previous = nullptr;
+    for (Result& r : results) {
+        if (r.eventId != eventId) continue;
+        ++position;
+        r.rank = (previous && previous->score == r.score) ? previous->rank : position;   // ties share rank
+        previous = &r;
+    }
+}
+
+void EventManager::approveResults(const string& eventId) {
+    if (!findEvent(eventId)) throw ValidationError("Event " + eventId + " not found");
+    int total = 0, pending = 0;
+    for (Result& r : results) {
+        if (r.eventId != eventId) continue;
+        ++total;
+        if (!r.approved) ++pending;
+    }
+    if (total == 0) throw ValidationError("No results recorded for " + eventId);
+    if (pending == 0) throw ValidationError("Results for " + eventId + " are already approved");
+    for (Result& r : results)
+        if (r.eventId == eventId) r.approved = true;
+    log("Results approved for " + eventId);
+}
+
+string EventManager::entrantName(const string& entrantId) const {
+    if (const Team* t = findTeam(entrantId)) return t->name + " (T)";
+    if (const Participant* p = findParticipant(entrantId)) return p->getName();
+    return "Unknown";
+}
+
+// ============================================================ listings
+void EventManager::listVenues() const {
+    if (venues.empty()) { cout << "  No venues found.\n"; return; }
+    cout << "  " << left << setw(8) << "ID" << setw(24) << "Name" << setw(22) << "Location"
+         << right << setw(8) << "Seats" << "\n  ";
+    printLine('-', 62);
+    for (map<string, Venue>::const_iterator it = venues.begin(); it != venues.end(); ++it)
+        cout << "  " << it->second << "\n";       // overloaded operator<< (friend)
+}
+
+void EventManager::listEvents(const vector<Event*>& list) const {
+    if (list.empty()) { cout << "  No matching events found.\n"; return; }
+    cout << "  " << left << setw(7) << "ID" << setw(24) << "Title" << setw(11) << "Category"
+         << setw(11) << "Type" << setw(12) << "Date" << setw(12) << "Time" << setw(7) << "Venue"
+         << setw(8) << "Seats" << "Status\n  ";
+    printLine('-', 102);
+    for (const Event* e : list) {
+        cout << "  " << left << setw(7) << e->getId() << setw(24) << e->getTitle().substr(0, 23)
+             << setw(11) << e->getCategory() << setw(11) << e->typeName() << setw(12) << e->getDate().toString()
+             << setw(12) << (timeToString(e->getStartMin()) + "-" + timeToString(e->getEndMin()))
+             << setw(7) << e->getVenueId()
+             << setw(8) << (to_string(e->getFilled()) + "/" + to_string(e->getCapacity()))
+             << statusToString(e->getStatus()) << "\n";
+    }
+}
+
+void EventManager::listParticipants(const vector<Participant*>& list) const {
+    if (list.empty()) { cout << "  No participants found.\n"; return; }
+    cout << "  " << left << setw(8) << "ID" << setw(20) << "Name" << setw(10) << "Type"
+         << setw(26) << "Email" << setw(12) << "Phone" << "Institution\n  ";
+    printLine('-', 96);
+    for (const Participant* p : list)
+        cout << "  " << left << setw(8) << p->getId() << setw(20) << p->getName().substr(0, 19)
+             << setw(10) << p->getRole() << setw(26) << p->getEmail().substr(0, 25) << setw(12)
+             << p->getPhone() << p->getInstitution() << "\n";
+}
+
+void EventManager::listCoordinators() const {
+    if (coordinators.empty()) { cout << "  No coordinators found.\n"; return; }
+    for (const Coordinator& c : coordinators)
+        cout << "  " << left << setw(8) << c.getId() << setw(22) << c.getName() << setw(14)
+             << c.getDepartment() << c.getEmail() << "\n";
+}
+
+void EventManager::listTeams() const {
+    if (teams.empty()) { cout << "  No teams found.\n"; return; }
+    for (const auto& entry : teams) {
+        const Team& t = entry.second;
+        cout << "  " << left << setw(8) << t.id << setw(20) << t.name << "Event " << setw(7) << t.eventId
+             << "Leader " << setw(7) << t.leaderId << "Members: ";
+        for (size_t i = 0; i < t.memberIds.size(); ++i) cout << (i ? ", " : "") << t.memberIds[i];
+        cout << "\n";
+    }
+}
+
+void EventManager::listSessions() const {
+    if (sessions.empty()) { cout << "  No sessions scheduled.\n"; return; }
+    cout << "  " << left << setw(7) << "ID" << setw(7) << "Event" << setw(20) << "Title" << setw(12) << "Date"
+         << setw(12) << "Time" << setw(7) << "Venue" << setw(8) << "Coord." << "Resources\n  ";
+    printLine('-', 92);
+    for (list<Session>::const_iterator it = sessions.begin(); it != sessions.end(); ++it)
+        cout << "  " << left << setw(7) << it->id << setw(7) << it->eventId << setw(20) << it->title.substr(0, 19)
+             << setw(12) << it->date.toString()
+             << setw(12) << (timeToString(it->startMin) + "-" + timeToString(it->endMin))
+             << setw(7) << it->venueId << setw(8) << it->coordinatorId << it->resources << "\n";
+}
+
+void EventManager::listRegistrations(const string& eventId) const {
+    bool any = false;
+    for (const Registration& r : registrations) {
+        if (!eventId.empty() && r.eventId != eventId) continue;
+        if (!any) {
+            cout << "  " << left << setw(7) << "Reg" << setw(7) << "Event" << setw(9) << "Entrant"
+                 << setw(22) << "Name" << setw(6) << "Heads" << right << setw(9) << "Fee" << setw(9) << "Paid"
+                 << "  " << left << "Status\n  ";
+            printLine('-', 84);
+            any = true;
+        }
+        cout << "  " << left << setw(7) << r.regId << setw(7) << r.eventId << setw(9) << r.entrantId
+             << setw(22) << entrantName(r.entrantId).substr(0, 21) << setw(6) << r.headCount
+             << right << setw(9) << formatMoney(r.fee) << setw(9) << formatMoney(r.paid) << "  "
+             << left << regStatusToString(r.status) << "\n";
+    }
+    if (!any) cout << "  No registrations found.\n";
+}
+
+void EventManager::showRecentActivity(int count) const {
+    if (activityLog.empty()) { cout << "  No activity in this session yet.\n"; return; }
+    stack<string> copy = activityLog;
+    for (int i = 1; i <= count && !copy.empty(); ++i) {
+        cout << "  " << i << ". " << copy.top() << "\n";
+        copy.pop();
+    }
+}
+
+// ============================================================ filter / sort functions
+bool filterByCategory(const Event* e, const string& key) { return e->getCategory() == key; }
+bool filterByStatus(const Event* e, const string& key) { return statusToString(e->getStatus()) == key; }
+bool filterByDate(const Event* e, const string& key) { return e->getDate().toString() == key; }
+bool compareByDate(const Event* a, const Event* b) { return *a < *b; }
+bool compareByTitle(const Event* a, const Event* b) { return a->getTitle() < b->getTitle(); }
+bool compareBySeatsLeft(const Event* a, const Event* b) { return a->getAvailable() > b->getAvailable(); }
+// ============================================================================
+// Reports.h - Report generation (friend class of EventManager)
+// ============================================================================
+
+
+typedef void (*ReportFunction)(const EventManager&);   // function pointer to a report
+
+class ReportGenerator {
+public:
+    static void registrationReport(const EventManager& m);
+    static void capacityReport(const EventManager& m);
+    static void attendanceReport(const EventManager& m);
+    static void resultReport(const EventManager& m);
+    static void certificateReport(const EventManager& m);
+    static void exceptionReport(const EventManager& m);
+    static void summaryReport(const EventManager& m);
+
+    static const ReportFunction reports[];      // table of report operations
+    static const string reportNames[];
+    static const int REPORT_COUNT = 7;
+};
+
+// ============================================================================
+// Reports.cpp - Registration, capacity, attendance, result, certificate,
+//               exception and summary reports
+// ============================================================================
+#include <numeric>
+
+const ReportFunction ReportGenerator::reports[] = {
+    ReportGenerator::registrationReport, ReportGenerator::capacityReport,
+    ReportGenerator::attendanceReport,   ReportGenerator::resultReport,
+    ReportGenerator::certificateReport,  ReportGenerator::exceptionReport,
+    ReportGenerator::summaryReport};
+
+const string ReportGenerator::reportNames[] = {
+    "Registration Report", "Capacity Utilization Report", "Attendance Report",
+    "Event-wise Result Report", "Certificate Eligibility Report",
+    "Exception Report (pending / low availability)", "Module-wise Summary Report"};
+
+// ---------------------------------------------------------------- 1. registrations
+void ReportGenerator::registrationReport(const EventManager& m) {
+    printHeading("REGISTRATION REPORT");
+    m.listRegistrations();
+    vector<double> collected;
+    double billed = 0.0, outstanding = 0.0;
+    int active = 0;
+    for (const Registration& r : m.registrations) {
+        if (r.status != RegStatus::CONFIRMED) continue;   // waitlisted entries are not billed yet
+        ++active;
+        billed += r.fee;
+        outstanding += r.balance();
+        collected.push_back(r.paid);
+    }
+    printLine();
+    printField("Confirmed registrations", active);
+    printField("Total fee billed (Rs.)", formatMoney(billed));
+    printField("Collected (Rs.)", formatMoney(recursiveSum(collected)));   // recursion
+    printField("Outstanding (Rs.)", formatMoney(outstanding));
+}
+
+// ---------------------------------------------------------------- 2. capacity utilization
+void ReportGenerator::capacityReport(const EventManager& m) {
+    printHeading("CAPACITY UTILIZATION REPORT");
+    if (m.events.empty()) { cout << "  No events found.\n"; return; }
+    int categoryTotals[MAX_CATEGORIES][2] = {{0}};   // 2-D array: [category][0 = filled, 1 = capacity]
+    Stats<double> utilization;                       // class template
+    cout << "  " << left << setw(8) << "Event" << setw(26) << "Title" << right << setw(9) << "Capacity"
+         << setw(8) << "Filled" << setw(11) << "Available" << setw(13) << "Utilization" << "\n  ";
+    printLine('-', 75);
+    for (const Event* e : m.events) {
+        if (e->getStatus() == EventStatus::CANCELLED) continue;
+        int c = categoryIndex(e->getCategory());
+        if (c >= 0) {
+            categoryTotals[c][0] += e->getFilled();
+            categoryTotals[c][1] += e->getCapacity();
+        }
+        utilization.add(e->utilization());
+        cout << "  " << left << setw(8) << e->getId() << setw(26) << e->getTitle().substr(0, 25) << right
+             << setw(9) << e->getCapacity() << setw(8) << e->getFilled() << setw(11) << e->getAvailable()
+             << setw(12) << fixed << setprecision(1) << e->utilization() << "%\n";
+    }
+    cout << "\n  Category-wise utilization\n  ";
+    printLine('-', 50);
+    for (int i = 0; i < MAX_CATEGORIES; ++i) {
+        if (categoryTotals[i][1] == 0) continue;
+        double pct = 100.0 * categoryTotals[i][0] / categoryTotals[i][1];
+        cout << "  " << left << setw(12) << CATEGORY_NAMES[i] << right << setw(6) << categoryTotals[i][0]
+             << " / " << setw(4) << categoryTotals[i][1] << " seats" << setw(10) << fixed << setprecision(1)
+             << pct << "%\n";
+    }
+    printLine();
+    printField("Average utilization", formatMoney(utilization.average()) + " %");
+    printField("Highest utilization", formatMoney(utilization.maximum()) + " %");
+}
+
+// ---------------------------------------------------------------- 3. attendance
+void ReportGenerator::attendanceReport(const EventManager& m) {
+    printHeading("ATTENDANCE REPORT");
+    bool any = false;
+    for (const Event* e : m.events) {
+        int total = m.sessionCount(e->getId());
+        if (total == 0) continue;
+        bool header = false;
+        for (const Registration& r : m.registrations) {
+            if (r.eventId != e->getId() || r.status != RegStatus::CONFIRMED) continue;
+            if (!header) {
+                cout << "\n  " << e->getId() << " - " << e->getTitle() << " (" << total << " session(s), status "
+                     << statusToString(e->getStatus()) << ")\n  ";
+                printLine('-', 70);
+                header = true;
+                any = true;
+            }
+            cout << "  " << left << setw(7) << r.regId << setw(9) << r.entrantId << setw(24)
+                 << m.entrantName(r.entrantId).substr(0, 23) << "attended " << r.attendedSessions.size()
+                 << "/" << total << right << setw(9) << fixed << setprecision(1) << m.attendancePercent(r)
+                 << "%\n";
+        }
+    }
+    if (!any) cout << "  No attendance data: no confirmed registrations in events with sessions.\n";
+}
+
+// ---------------------------------------------------------------- 4. results
+void ReportGenerator::resultReport(const EventManager& m) {
+    printHeading("EVENT-WISE RESULT REPORT");
+    bool any = false;
+    for (const Event* e : m.events) {
+        vector<const Result*> list;
+        for (const Result& r : m.results)
+            if (r.eventId == e->getId()) list.push_back(&r);
+        if (list.empty()) continue;
+        any = true;
+        cout << "\n  " << e->getId() << " - " << e->getTitle() << "  ["
+             << (list.front()->approved ? "APPROVED" : "PENDING APPROVAL") << "]\n  ";
+        printLine('-', 60);
+        int n = static_cast<int>(list.size());
+        double* scores = new double[n];          // dynamic array
+        double* p = scores;                      // pointer arithmetic to fill the array
+        for (const Result* r : list) {
+            *p++ = r->score;
+            cout << "  Rank " << left << setw(4) << r->rank << setw(9) << r->entrantId << setw(26)
+                 << m.entrantName(r->entrantId).substr(0, 25) << right << setw(8) << fixed << setprecision(2)
+                 << r->score << "\n";
+        }
+        double highest = *max_element(scores, scores + n);
+        double average = accumulate(scores, scores + n, 0.0) / n;
+        cout << "  Highest score: " << formatMoney(highest) << "   Average score: " << formatMoney(average) << "\n";
+        delete[] scores;
+    }
+    if (!any) cout << "  No results have been recorded yet.\n";
+}
+
+// ---------------------------------------------------------------- 5. certificates
+void ReportGenerator::certificateReport(const EventManager& m) {
+    printHeading("CERTIFICATE ELIGIBILITY REPORT");
+    cout << "  Rule: event COMPLETED and attendance >= " << formatMoney(EventManager::minAttendancePercent)
+         << "% of sessions\n\n";
+    int eligible = 0;
+    for (const Registration& r : m.registrations) {
+        if (!m.isCertificateEligible(r)) continue;
+        string type = "Participation";
+        for (const Result& res : m.results)
+            if (res.eventId == r.eventId && res.entrantId == r.entrantId && res.approved && res.rank <= 3)
+                type = "Merit (Rank " + to_string(res.rank) + ")";
+        for (const string& personId : m.personsOf(r)) {
+            const Participant* p = m.findParticipant(personId);
+            if (eligible == 0) {
+                cout << "  " << left << setw(7) << "Event" << setw(8) << "ID" << setw(22) << "Name"
+                     << setw(24) << "Institution" << "Certificate\n  ";
+                printLine('-', 80);
+            }
+            ++eligible;
+            cout << "  " << left << setw(7) << r.eventId << setw(8) << personId << setw(22)
+                 << (p ? p->getName().substr(0, 21) : "Unknown") << setw(24)
+                 << (p ? p->getInstitution().substr(0, 23) : "-") << type << "\n";
+        }
+    }
+    if (eligible == 0) cout << "  No participants are eligible for certificates yet.\n";
+    else cout << "\n  Total certificates to issue: " << eligible << "\n";
+}
+
+// ---------------------------------------------------------------- 6. exceptions
+void ReportGenerator::exceptionReport(const EventManager& m) {
+    printHeading("EXCEPTION REPORT");
+    cout << "  A. Registrations with pending payment\n";
+    int count = 0;
+    for (const Registration& r : m.registrations) {
+        if (r.status != RegStatus::CONFIRMED || r.balance() < 0.005) continue;
+        ++count;
+        cout << "     " << left << setw(7) << r.regId << setw(7) << r.eventId << setw(22)
+             << m.entrantName(r.entrantId).substr(0, 21) << "due Rs." << formatMoney(r.balance()) << "\n";
+    }
+    if (count == 0) cout << "     None\n";
+
+    cout << "\n  B. Open events with low availability (<= 10% seats left)\n";
+    count = 0;
+    for (const Event* e : m.events) {
+        if (e->getStatus() != EventStatus::OPEN || e->getAvailable() > e->getCapacity() * 0.10) continue;
+        ++count;
+        cout << "     " << left << setw(7) << e->getId() << setw(26) << e->getTitle().substr(0, 25)
+             << e->getAvailable() << " of " << e->getCapacity() << " seats left\n";
+    }
+    if (count == 0) cout << "     None\n";
+
+    cout << "\n  C. Waitlisted registrations\n";
+    count = 0;
+    for (const Registration& r : m.registrations) {
+        if (r.status != RegStatus::WAITLISTED) continue;
+        ++count;
+        cout << "     " << left << setw(7) << r.regId << setw(7) << r.eventId << setw(22)
+             << m.entrantName(r.entrantId).substr(0, 21) << "queue position " << m.waitlistPosition(r.regId) << "\n";
+    }
+    if (count == 0) cout << "     None\n";
+}
+
+// ---------------------------------------------------------------- 7. summary
+void ReportGenerator::summaryReport(const EventManager& m) {
+    printHeading("MODULE-WISE SUMMARY REPORT");
+    auto countStatus = [&](EventStatus s) {
+        return count_if(m.events.begin(), m.events.end(), [s](const Event* e) { return e->getStatus() == s; });
+    };
+    auto countReg = [&](RegStatus s) {
+        return count_if(m.registrations.begin(), m.registrations.end(),
+                        [s](const Registration& r) { return r.status == s; });
+    };
+    long students = count_if(m.participants.begin(), m.participants.end(),
+                             [](const Participant* p) { return dynamic_cast<const StudentParticipant*>(p) != nullptr; });
+    Stats<string> venueNames;                    // template specialization for string
+    for (const auto& entry : m.venues) venueNames.add(entry.second.getName());
+
+    cout << "  Venue module\n";
+    printField("Venues", venueNames.count());
+    printField("Venue names", venueNames.total());
+    cout << "  Event module\n";
+    printField("Events (live objects)", Event::getTotalEvents());
+    printField("Open / Closed", to_string(countStatus(EventStatus::OPEN)) + " / " + to_string(countStatus(EventStatus::CLOSED)));
+    printField("Completed / Cancelled", to_string(countStatus(EventStatus::COMPLETED)) + " / " +
+                                        to_string(countStatus(EventStatus::CANCELLED)));
+    printField("Sessions scheduled", m.sessions.size());
+    cout << "  Participant module\n";
+    printField("Participants", Participant::getLiveCount());
+    printField("Students / External", to_string(students) + " / " + to_string(m.participants.size() - students));
+    printField("Teams", m.teams.size());
+    printField("Coordinators", m.coordinators.size());
+    cout << "  Registration module\n";
+    printField("Confirmed", countReg(RegStatus::CONFIRMED));
+    printField("Waitlisted", countReg(RegStatus::WAITLISTED));
+    printField("Cancelled", countReg(RegStatus::CANCELLED));
+    vector<double> paid;
+    double billed = 0.0;
+    for (const Registration& r : m.registrations)
+        if (r.status == RegStatus::CONFIRMED) { billed += r.fee; paid.push_back(r.paid); }
+    double collected = recursiveSum(paid);
+    printField("Fee billed (Rs.)", formatMoney(billed));
+    printField("Fee collected (Rs.)", formatMoney(collected));
+    printField("Outstanding (Rs.)", formatMoney(billed - collected));
+    cout << "  Result module\n";
+    printField("Results recorded", m.results.size());
+    printField("Results approved", count_if(m.results.begin(), m.results.end(),
+                                            [](const Result& r) { return r.approved; }));
+}
+// ============================================================================
+// FileManager.h - Text and binary persistence (friend class of EventManager)
+// ============================================================================
+
+#include <fstream>
+
+class FileManager {
+    // text files (one record per line, fields separated by '|')
+    static const string VENUE_FILE, PARTICIPANT_FILE, COORDINATOR_FILE, TEAM_FILE, SESSION_FILE;
+    // binary files (field-wise serialization)
+    static const string EVENT_FILE, REGISTRATION_FILE, RESULT_FILE;
+
+    static void saveText(const EventManager& m);
+    static void saveBinary(const EventManager& m);
+    static bool loadVenues(EventManager& m);
+    static bool loadCoordinators(EventManager& m);
+    static bool loadParticipants(EventManager& m);
+    static bool loadTeams(EventManager& m);
+    static bool loadSessions(EventManager& m);
+    static bool loadEvents(EventManager& m);
+    static bool loadRegistrations(EventManager& m);
+    static bool loadResults(EventManager& m);
+    static void rebuildIndexes(EventManager& m);
+public:
+    static void saveAll(const EventManager& m);
+    static void loadAll(EventManager& m);
+};
+
+// ============================================================================
+// FileManager.cpp - Save and restore every record across application restarts
+// ============================================================================
+
+const string FileManager::VENUE_FILE = "venues.txt";
+const string FileManager::PARTICIPANT_FILE = "participants.txt";
+const string FileManager::COORDINATOR_FILE = "coordinators.txt";
+const string FileManager::TEAM_FILE = "teams.txt";
+const string FileManager::SESSION_FILE = "sessions.txt";
+const string FileManager::EVENT_FILE = "events.dat";
+const string FileManager::REGISTRATION_FILE = "registrations.dat";
+const string FileManager::RESULT_FILE = "results.dat";
+
+// ---------------------------------------------------------------- binary helpers (templates)
+template <typename T>
+static void writeValue(ofstream& out, const T& value) {
+    out.write(reinterpret_cast<const char*>(&value), sizeof(T));
+}
+
+template <typename T>
+static T readValue(ifstream& in) {
+    T value;
+    if (!in.read(reinterpret_cast<char*>(&value), sizeof(T)))
+        throw FileError("unexpected end of binary file");
+    return value;
+}
+
+static void writeString(ofstream& out, const string& s) {
+    writeValue<size_t>(out, s.size());
+    out.write(s.data(), static_cast<streamsize>(s.size()));
+}
+
+static string readString(ifstream& in) {
+    size_t length = readValue<size_t>(in);
+    if (length > 10000) throw FileError("corrupted string length in binary file");
+    string s(length, '\0');
+    if (length > 0 && !in.read(&s[0], static_cast<streamsize>(length)))
+        throw FileError("unexpected end of binary file");
+    return s;
+}
+
+static void writeDate(ofstream& out, const Date& d) {
+    writeValue(out, d.day); writeValue(out, d.month); writeValue(out, d.year);
+}
+
+static Date readDateValue(ifstream& in) {
+    int d = readValue<int>(in), mo = readValue<int>(in), y = readValue<int>(in);
+    return Date(d, mo, y);
+}
+
+static ofstream openForWrite(const string& file, bool binary) {
+    ofstream out(file, binary ? ios::binary | ios::out : ios::out);
+    if (!out) throw FileError("cannot open " + file + " for writing");
+    return out;
+}
+
+// helper: parse integers from text fields and convert std exceptions to FileError
+static int toInt(const string& text, const string& file, int line) {
+    try {
+        return stoi(text);
+    } catch (const exception&) {
+        throw FileError("malformed number '" + text + "' in " + file + " line " + to_string(line));
+    }
+}
+
+static vector<string> fieldsOf(const string& line, size_t expected, const string& file, int lineNo) {
+    vector<string> f = split(line, '|');
+    if (f.size() < expected)
+        throw FileError(file + " line " + to_string(lineNo) + " has " + to_string(f.size()) +
+                        " fields, expected " + to_string(expected));
+    return f;
+}
+
+// ================================================================= save
+void FileManager::saveText(const EventManager& m) {
+    ofstream venues = openForWrite(VENUE_FILE, false);
+    for (const auto& entry : m.venues) {
+        const Venue& v = entry.second;
+        venues << v.getId() << '|' << v.getName() << '|' << v.getLocation() << '|' << v.getCapacity() << '\n';
+    }
+
+    ofstream people = openForWrite(PARTICIPANT_FILE, false);
+    for (const Participant* p : m.participants) {
+        people << p->typeCode() << '|' << p->getId() << '|' << p->getName() << '|' << p->getEmail() << '|'
+               << p->getPhone() << '|';
+        if (const StudentParticipant* s = dynamic_cast<const StudentParticipant*>(p))
+            people << s->getDepartment() << '|' << s->getYear() << '\n';
+        else
+            people << p->getInstitution() << "|0\n";
+    }
+
+    ofstream coords = openForWrite(COORDINATOR_FILE, false);
+    for (const Coordinator& c : m.coordinators)
+        coords << c.getId() << '|' << c.getName() << '|' << c.getEmail() << '|' << c.getPhone() << '|'
+               << c.getDepartment() << '\n';
+
+    ofstream teams = openForWrite(TEAM_FILE, false);
+    for (const auto& entry : m.teams) {
+        const Team& t = entry.second;
+        teams << t.id << '|' << t.name << '|' << t.eventId << '|' << t.leaderId << '|';
+        for (size_t i = 0; i < t.memberIds.size(); ++i) teams << (i ? "," : "") << t.memberIds[i];
+        teams << '\n';
+    }
+
+    ofstream sessions = openForWrite(SESSION_FILE, false);
+    for (const Session& s : m.sessions)
+        sessions << s.id << '|' << s.eventId << '|' << s.title << '|' << s.date.toString() << '|' << s.startMin
+                 << '|' << s.endMin << '|' << s.venueId << '|' << s.coordinatorId << '|' << s.resources << '\n';
+}
+
+void FileManager::saveBinary(const EventManager& m) {
+    ofstream ev = openForWrite(EVENT_FILE, true);
+    writeValue<size_t>(ev, m.events.size());
+    for (const Event* e : m.events) {
+        const TeamEvent* te = dynamic_cast<const TeamEvent*>(e);
+        writeValue<char>(ev, te ? 'T' : 'I');
+        writeString(ev, e->getId());
+        writeString(ev, e->getTitle());
+        writeString(ev, e->getCategory());
+        writeDate(ev, e->getDate());
+        writeValue(ev, e->getStartMin());
+        writeValue(ev, e->getEndMin());
+        writeString(ev, e->getVenueId());
+        writeValue(ev, e->getCapacity());
+        writeDate(ev, e->getDeadline());
+        writeValue(ev, e->getFee());
+        writeValue(ev, e->isOpenToExternal());
+        writeValue<int>(ev, static_cast<int>(e->getStatus()));
+        writeValue<int>(ev, te ? te->getMinTeamSize() : 1);
+        writeValue<int>(ev, te ? te->getMaxTeamSize() : 1);
+    }
+
+    ofstream rg = openForWrite(REGISTRATION_FILE, true);
+    writeValue<int>(rg, m.nextRegNo);
+    writeValue<size_t>(rg, m.registrations.size());
+    for (const Registration& r : m.registrations) {
+        writeString(rg, r.regId);
+        writeString(rg, r.eventId);
+        writeString(rg, r.entrantId);
+        writeValue(rg, r.isTeam);
+        writeValue(rg, r.headCount);
+        writeValue(rg, r.fee);
+        writeValue(rg, r.paid);
+        writeValue<int>(rg, static_cast<int>(r.status));
+        writeDate(rg, r.regDate);
+        writeValue<size_t>(rg, r.attendedSessions.size());
+        for (const string& s : r.attendedSessions) writeString(rg, s);
+    }
+
+    ofstream rs = openForWrite(RESULT_FILE, true);
+    writeValue<size_t>(rs, m.results.size());
+    for (const Result& r : m.results) {
+        writeString(rs, r.eventId);
+        writeString(rs, r.entrantId);
+        writeValue(rs, r.score);
+        writeValue(rs, r.rank);
+        writeValue(rs, r.approved);
+    }
+}
+
+void FileManager::saveAll(const EventManager& m) {
+    saveText(m);
+    saveBinary(m);
+}
+
+// ================================================================= load
+bool FileManager::loadVenues(EventManager& m) {
+    ifstream in(VENUE_FILE);
+    if (!in) return false;                        // missing file is not fatal
+    string line;
+    int n = 0;
+    while (getline(in, line)) {
+        ++n;
+        if (trim(line).empty()) continue;
+        vector<string> f = fieldsOf(line, 4, VENUE_FILE, n);
+        m.venues.insert(make_pair(f[0], Venue(f[0], f[1], f[2], toInt(f[3], VENUE_FILE, n))));
+    }
+    return true;
+}
+
+bool FileManager::loadCoordinators(EventManager& m) {
+    ifstream in(COORDINATOR_FILE);
+    if (!in) return false;
+    string line;
+    int n = 0;
+    while (getline(in, line)) {
+        ++n;
+        if (trim(line).empty()) continue;
+        vector<string> f = fieldsOf(line, 5, COORDINATOR_FILE, n);
+        m.coordinators.push_back(Coordinator(f[0], f[1], f[2], f[3], f[4]));
+    }
+    return true;
+}
+
+bool FileManager::loadParticipants(EventManager& m) {
+    ifstream in(PARTICIPANT_FILE);
+    if (!in) return false;
+    string line;
+    int n = 0;
+    while (getline(in, line)) {
+        ++n;
+        if (trim(line).empty()) continue;
+        vector<string> f = fieldsOf(line, 7, PARTICIPANT_FILE, n);
+        Participant* p = nullptr;
+        if (f[0] == "S")
+            p = new StudentParticipant(f[1], f[2], f[3], f[4], f[5], toInt(f[6], PARTICIPANT_FILE, n));
+        else
+            p = new ExternalParticipant(f[1], f[2], f[3], f[4], f[5]);
+        m.participants.push_back(p);
+    }
+    sort(m.participants.begin(), m.participants.end(),
+         [](const Participant* a, const Participant* b) { return a->getId() < b->getId(); });
+    return true;
+}
+
+bool FileManager::loadTeams(EventManager& m) {
+    ifstream in(TEAM_FILE);
+    if (!in) return false;
+    string line;
+    int n = 0;
+    while (getline(in, line)) {
+        ++n;
+        if (trim(line).empty()) continue;
+        vector<string> f = fieldsOf(line, 5, TEAM_FILE, n);
+        Team t;
+        t.id = f[0]; t.name = f[1]; t.eventId = f[2]; t.leaderId = f[3];
+        t.memberIds = split(f[4], ',');
+        m.teams[t.id] = t;
+    }
+    return true;
+}
+
+bool FileManager::loadSessions(EventManager& m) {
+    ifstream in(SESSION_FILE);
+    if (!in) return false;
+    string line;
+    int n = 0;
+    while (getline(in, line)) {
+        ++n;
+        if (trim(line).empty()) continue;
+        vector<string> f = fieldsOf(line, 9, SESSION_FILE, n);
+        Session s;
+        s.id = f[0]; s.eventId = f[1]; s.title = f[2];
+        try {
+            s.date = Date::parse(f[3]);
+        } catch (const ValidationError& ex) {
+            throw FileError(string(ex.what()) + " in " + SESSION_FILE + " line " + to_string(n));
+        }
+        s.startMin = toInt(f[4], SESSION_FILE, n);
+        s.endMin = toInt(f[5], SESSION_FILE, n);
+        s.venueId = f[6]; s.coordinatorId = f[7]; s.resources = f[8];
+        m.sessions.push_back(s);
+    }
+    return true;
+}
+
+bool FileManager::loadEvents(EventManager& m) {
+    ifstream in(EVENT_FILE, ios::binary);
+    if (!in) return false;
+    size_t count = readValue<size_t>(in);
+    for (size_t i = 0; i < count; ++i) {
+        char type = readValue<char>(in);
+        string id = readString(in), title = readString(in), category = readString(in);
+        Date date = readDateValue(in);
+        int start = readValue<int>(in), end = readValue<int>(in);
+        string venue = readString(in);
+        int capacity = readValue<int>(in);
+        Date deadline = readDateValue(in);
+        double fee = readValue<double>(in);
+        bool external = readValue<bool>(in);
+        int status = readValue<int>(in);
+        int minSize = readValue<int>(in), maxSize = readValue<int>(in);
+        Event* e;
+        if (type == 'T')
+            e = new TeamEvent(id, title, category, date, start, end, venue, capacity, deadline, fee, external,
+                              minSize, maxSize);
+        else
+            e = new IndividualEvent(id, title, category, date, start, end, venue, capacity, deadline, fee, external);
+        e->restoreStatus(static_cast<EventStatus>(status));
+        m.events.push_back(e);
+    }
+    return true;
+}
+
+bool FileManager::loadRegistrations(EventManager& m) {
+    ifstream in(REGISTRATION_FILE, ios::binary);
+    if (!in) return false;
+    m.nextRegNo = readValue<int>(in);
+    size_t count = readValue<size_t>(in);
+    for (size_t i = 0; i < count; ++i) {
+        Registration r;
+        r.regId = readString(in);
+        r.eventId = readString(in);
+        r.entrantId = readString(in);
+        r.isTeam = readValue<bool>(in);
+        r.headCount = readValue<int>(in);
+        r.fee = readValue<double>(in);
+        r.paid = readValue<double>(in);
+        r.status = static_cast<RegStatus>(readValue<int>(in));
+        r.regDate = readDateValue(in);
+        size_t attended = readValue<size_t>(in);
+        for (size_t k = 0; k < attended; ++k) r.attendedSessions.insert(readString(in));
+        m.registrations.push_back(r);
+    }
+    return true;
+}
+
+bool FileManager::loadResults(EventManager& m) {
+    ifstream in(RESULT_FILE, ios::binary);
+    if (!in) return false;
+    size_t count = readValue<size_t>(in);
+    for (size_t i = 0; i < count; ++i) {
+        Result r;
+        r.eventId = readString(in);
+        r.entrantId = readString(in);
+        r.score = readValue<double>(in);
+        r.rank = readValue<int>(in);
+        r.approved = readValue<bool>(in);
+        m.results.push_back(r);
+    }
+    return true;
+}
+
+void FileManager::rebuildIndexes(EventManager& m) {
+    for (Event* e : m.events) e->setFilled(0);
+    for (const Registration& r : m.registrations) {
+        if (r.status == RegStatus::CANCELLED) continue;
+        m.registrationKeys.insert(r.eventId + "#" + r.entrantId);
+        Event* e = m.findEvent(r.eventId);
+        if (!e) continue;
+        if (r.status == RegStatus::CONFIRMED) e->setFilled(e->getFilled() + r.headCount);
+        else m.waitlists[r.eventId].push(r.regId);   // registrations are stored in arrival order
+    }
+}
+
+void FileManager::loadAll(EventManager& m) {
+    typedef bool (*Loader)(EventManager&);
+    const Loader loaders[] = {loadVenues, loadCoordinators, loadParticipants, loadEvents,
+                              loadTeams, loadSessions, loadRegistrations, loadResults};
+    const int total = sizeof(loaders) / sizeof(loaders[0]);
+    int missing = 0;
+    try {
+        for (int i = 0; i < total; ++i)
+            if (!loaders[i](m)) ++missing;
+        rebuildIndexes(m);
+    } catch (const FileError& ex) {
+        rebuildIndexes(m);
+        cout << "  [WARN] Stopped loading: " << ex.what() << "\n";
+        throw;                                    // rethrow so main() can report it
+    }
+    if (missing == total)
+        cout << "  No saved data found - starting with an empty dataset.\n";
+    else if (missing > 0)
+        cout << "  [WARN] " << missing << " data file(s) were missing; loaded the available records.\n";
+    else
+        cout << "  Data restored: " << m.venues.size() << " venues, " << m.events.size() << " events, "
+             << m.participants.size() << " participants, " << m.teams.size() << " teams, "
+             << m.sessions.size() << " sessions, " << m.registrations.size() << " registrations, "
+             << m.results.size() << " results.\n";
+}
+// ============================================================================
+// main.cpp - Menu-driven console interface
+// College Event Registration & Participation Management System
+// U26CS391 - Problem Solving using C++
+// ============================================================================
+
+// ---------------------------------------------------------------- helpers
+static string chooseCategory() {
+    for (int i = 0; i < MAX_CATEGORIES; ++i) cout << "    " << i + 1 << ". " << CATEGORY_NAMES[i] << "\n";
+    return CATEGORY_NAMES[readInt("  Category (1-4): ", 1, MAX_CATEGORIES) - 1];
+}
+
+static EventStatus chooseStatus() {
+    cout << "    1. OPEN  2. CLOSED  3. COMPLETED  4. CANCELLED\n";
+    return static_cast<EventStatus>(readInt("  Status (1-4): ", 1, 4) - 1);
+}
+
+static int menuChoice(const string& title, const string options[], int count) {
+    cout << "\n";
+    printHeading(title);
+    for (int i = 0; i < count; ++i) cout << "  " << i + 1 << ". " << options[i] << "\n";
+    cout << "  0. Back\n";
+    return readInt("  Enter choice: ");
+}
+
+static void invalidOption(int choice) {
+    printError("Invalid menu option " + to_string(choice) + ". Please choose a listed option.");
+}
+
+// ---------------------------------------------------------------- 1. venues
+static void venueMenu(EventManager& m) {
+    const string options[] = {"Add venue", "List venues"};
+    while (true) {
+        try {
+            int choice = menuChoice("VENUE MANAGEMENT", options, 2);
+            if (choice == 0) return;
+            switch (choice) {
+                case 1: {
+                    string id = readLine("  Venue ID: ");
+                    string name = readLine("  Venue name: ");
+                    string location = readLine("  Location: ");
+                    int capacity = readInt("  Seating capacity: ", 1, 100000);
+                    m.addVenue(Venue(id, name, location, capacity));
+                    printSuccess("Venue " + id + " added");
+                    break;
+                }
+                case 2: m.listVenues(); break;
+                default: invalidOption(choice);
+            }
+        } catch (const ValidationError& ex) {
+            printError(ex.what());
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 2. events
+static void createEvent(EventManager& m) {
+    string id = readLine("  Event ID: ");
+    string title = readLine("  Title: ");
+    string category = chooseCategory();
+    Date date = readDate("  Event date (DD-MM-YYYY): ");
+    int start = readTime("  Start time (HH:MM): ");
+    int end = readTime("  End time (HH:MM): ");
+    string venue = readLine("  Venue ID: ");
+    int capacity = readInt("  Capacity (participants): ", 1, 100000);
+    Date deadline = readDate("  Registration deadline (DD-MM-YYYY): ");
+    double fee = readDouble("  Fee per participant (Rs.): ");
+    int type = readInt("  Participation type (1 = Individual, 2 = Team): ", 1, 2);
+    Event* event = nullptr;
+    if (type == 2) {
+        int minSize = readInt("  Minimum team size: ", 2, 20);
+        int maxSize = readInt("  Maximum team size: ", 2, 20);
+        bool external = readYesNo("  Open to external participants (y/n): ");
+        event = new TeamEvent(id, title, category, date, start, end, venue, capacity, deadline, fee, external,
+                              minSize, maxSize);
+    } else {
+        bool external = readYesNo("  Open to external participants (y/n): ");
+        event = new IndividualEvent(id, title, category, date, start, end, venue, capacity, deadline, fee, external);
+    }
+    m.addEvent(event);   // on failure addEvent deletes the object and rethrows
+    printSuccess("Event " + id + " created");
+}
+
+static void searchEvent(EventManager& m) {
+    string id = readLine("  Event ID to search: ");
+    Event* e = m.findEvent(id);
+    if (!e) { printError("Event " + id + " not found"); return; }
+    e->display();                                    // virtual call
+}
+
+static void modifyEvent(EventManager& m) {
+    string id = readLine("  Event ID to modify: ");
+    Event* e = m.findEvent(id);
+    if (!e) throw ValidationError("Event " + id + " not found");
+    cout << "  (press Enter to keep the current value)\n";
+    string title = readLine("  New title [" + e->getTitle() + "]: ", false);
+    string cap = readLine("  New capacity [" + to_string(e->getCapacity()) + "]: ", false);
+    string fee = readLine("  New fee [" + formatMoney(e->getFee()) + "]: ", false);
+    string dl = readLine("  New deadline [" + e->getDeadline().toString() + "]: ", false);
+    int newCap = e->getCapacity();
+    double newFee = e->getFee();
+    try {
+        if (!cap.empty()) newCap = stoi(cap);
+        if (!fee.empty()) newFee = stod(fee);
+    } catch (const exception&) {
+        throw ValidationError("Capacity and fee must be numeric");
+    }
+    m.modifyEvent(id, title.empty() ? e->getTitle() : title, newCap, newFee,
+                  dl.empty() ? e->getDeadline() : Date::parse(dl));
+    printSuccess("Event " + id + " updated");
+}
+
+static void filterEvents(EventManager& m) {
+    EventFilter filters[] = {filterByCategory, filterByStatus, filterByDate};   // function pointers
+    int which = readInt("  Filter by (1 = Category, 2 = Status, 3 = Date): ", 1, 3);
+    string key;
+    if (which == 1) key = chooseCategory();
+    else if (which == 2) key = statusToString(chooseStatus());
+    else key = readDate("  Date (DD-MM-YYYY): ").toString();
+    m.listEvents(m.filterEvents(filters[which - 1], key));
+}
+
+static void sortEvents(EventManager& m) {
+    EventComparator comparators[] = {compareByDate, compareByTitle, compareBySeatsLeft};
+    int which = readInt("  Sort by (1 = Date/time, 2 = Title, 3 = Seats left): ", 1, 3);
+    m.listEvents(m.sortedEvents(comparators[which - 1]));
+}
+
+static void eventMenu(EventManager& m) {
+    const string options[] = {"Create event", "List all events", "Search event by ID", "Modify event",
+                              "Change event status", "Filter events", "Sort events"};
+    while (true) {
+        try {
+            int choice = menuChoice("EVENT MANAGEMENT", options, 7);
+            if (choice == 0) return;
+            switch (choice) {
+                case 1: createEvent(m); break;
+                case 2: m.listEvents(m.getEvents()); break;
+                case 3: searchEvent(m); break;
+                case 4: modifyEvent(m); break;
+                case 5: {
+                    string id = readLine("  Event ID: ");
+                    EventStatus s = chooseStatus();
+                    m.changeEventStatus(id, s);
+                    printSuccess("Event " + id + " is now " + statusToString(s));
+                    break;
+                }
+                case 6: filterEvents(m); break;
+                case 7: sortEvents(m); break;
+                default: invalidOption(choice);
+            }
+        } catch (const ValidationError& ex) {
+            printError(ex.what());
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 3. participants, teams, registration
+static void addParticipant(EventManager& m) {
+    int type = readInt("  Participant type (1 = Student, 2 = External): ", 1, 2);
+    string id = readLine("  Participant ID: ");
+    string name = readLine("  Name: ");
+    string email = readLine("  Email: ");
+    string phone = readLine("  Phone (10 digits): ");
+    Participant* p;
+    if (type == 1) {
+        string dept = readLine("  Department: ");
+        int year = readInt("  Year of study (1-4): ", 1, 4);
+        p = new StudentParticipant(id, name, email, phone, dept, year);
+    } else {
+        string inst = readLine("  Institution: ");
+        p = new ExternalParticipant(id, name, email, phone, inst);
+    }
+    m.addParticipant(p);
+    printSuccess("Participant " + id + " registered");
+}
+
+static void createTeam(EventManager& m) {
+    Team t;
+    t.id = readLine("  Team ID: ");
+    t.name = readLine("  Team name: ");
+    t.eventId = readLine("  Event ID: ");
+    int n = readInt("  Number of members: ", 1, 20);
+    string* ids = new string[n];                     // dynamic array sized at run time
+    try {
+        for (int i = 0; i < n; ++i) ids[i] = readLine("  Member " + to_string(i + 1) + " ID: ");
+        for (string* p = ids; p != ids + n; ++p)     // pointer arithmetic
+            t.memberIds.push_back(*p);
+        t.leaderId = readLine("  Leader ID: ");
+    } catch (...) {
+        delete[] ids;
+        throw;
+    }
+    delete[] ids;
+    m.createTeam(t);
+    printSuccess("Team " + t.id + " created with " + to_string(n) + " members");
+}
+
+static void registerForEvent(EventManager& m) {
+    string eventId = readLine("  Event ID: ");
+    string entrant = readLine("  Participant ID (or Team ID for team events): ");
+    string regId = m.registerEntrant(eventId, entrant);
+    Registration* r = m.findRegistration(regId);
+    if (r->status == RegStatus::CONFIRMED)
+        printSuccess("Registration " + regId + " CONFIRMED. Fee payable: Rs." + formatMoney(r->fee));
+    else
+        printSuccess("Event is full. " + regId + " added to WAITLIST at position " +
+                     to_string(m.waitlistPosition(regId)));
+}
+
+static void participantMenu(EventManager& m) {
+    const string options[] = {"Add participant", "List participants (by ID)", "List participants (by name)",
+                              "Search participant", "Update participant contact", "Create team", "List teams",
+                              "Register for event", "Cancel registration", "Record payment",
+                              "List registrations"};
+    while (true) {
+        try {
+            int choice = menuChoice("PARTICIPANT & TEAM REGISTRATION", options, 11);
+            if (choice == 0) return;
+            switch (choice) {
+                case 1: addParticipant(m); break;
+                case 2: m.listParticipants(m.getParticipants()); break;
+                case 3: m.listParticipants(m.participantsSortedByName()); break;
+                case 4: {
+                    string id = readLine("  Participant ID to search: ");
+                    Participant* p = m.findParticipant(id);   // recursive binary search
+                    if (p) p->display(); else printError("Participant " + id + " not found");
+                    break;
+                }
+                case 5: {
+                    string id = readLine("  Participant ID: ");
+                    cout << "  (press Enter to keep the current value)\n";
+                    string name = readLine("  New name: ", false);
+                    string email = readLine("  New email: ", false);
+                    string phone = readLine("  New phone: ", false);
+                    m.updateParticipant(id, name, email, phone);
+                    printSuccess("Participant " + id + " updated");
+                    break;
+                }
+                case 6: createTeam(m); break;
+                case 7: m.listTeams(); break;
+                case 8: registerForEvent(m); break;
+                case 9: {
+                    string regId = readLine("  Registration ID to cancel: ");
+                    double refund = m.cancelRegistration(regId);
+                    printSuccess("Registration " + regId + " cancelled. Refund due: Rs." + formatMoney(refund));
+                    break;
+                }
+                case 10: {
+                    string regId = readLine("  Registration ID: ");
+                    double amount = readDouble("  Amount paid (Rs.): ", 0.0, 1000000.0);
+                    m.recordPayment(regId, amount);
+                    Registration* r = m.findRegistration(regId);
+                    printSuccess("Payment recorded. Balance due: Rs." + formatMoney(r->balance()));
+                    break;
+                }
+                case 11: m.listRegistrations(readLine("  Event ID (Enter for all): ", false)); break;
+                default: invalidOption(choice);
+            }
+        } catch (const ValidationError& ex) {
+            printError(ex.what());
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 4. schedule
+static void scheduleMenu(EventManager& m) {
+    const string options[] = {"Add coordinator", "List coordinators", "Add event session", "List sessions"};
+    while (true) {
+        try {
+            int choice = menuChoice("SCHEDULE & RESOURCE MANAGEMENT", options, 4);
+            if (choice == 0) return;
+            switch (choice) {
+                case 1: {
+                    string id = readLine("  Coordinator ID: ");
+                    string name = readLine("  Name: ");
+                    string email = readLine("  Email: ");
+                    string phone = readLine("  Phone (10 digits): ");
+                    string dept = readLine("  Department: ");
+                    m.addCoordinator(Coordinator(id, name, email, phone, dept));
+                    printSuccess("Coordinator " + id + " added");
+                    break;
+                }
+                case 2: m.listCoordinators(); break;
+                case 3: {
+                    Session s;
+                    s.id = readLine("  Session ID: ");
+                    s.eventId = readLine("  Event ID: ");
+                    s.title = readLine("  Session title: ");
+                    s.date = readDate("  Date (DD-MM-YYYY): ");
+                    s.startMin = readTime("  Start time (HH:MM): ");
+                    s.endMin = readTime("  End time (HH:MM): ");
+                    s.venueId = readLine("  Venue ID: ");
+                    s.coordinatorId = readLine("  Coordinator ID: ");
+                    s.resources = readLine("  Resources (comma separated, optional): ", false);
+                    m.addSession(s);
+                    printSuccess("Session " + s.id + " scheduled");
+                    break;
+                }
+                case 4: m.listSessions(); break;
+                default: invalidOption(choice);
+            }
+        } catch (const ValidationError& ex) {
+            printError(ex.what());
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 5. attendance & results
+static void attendanceMenu(EventManager& m) {
+    const string options[] = {"Mark attendance", "Record result / score", "Approve event results",
+                              "Set certificate attendance rule"};
+    while (true) {
+        try {
+            int choice = menuChoice("ATTENDANCE & RESULT RECORDING", options, 4);
+            if (choice == 0) return;
+            switch (choice) {
+                case 1: {
+                    string session = readLine("  Session ID: ");
+                    string regId = readLine("  Registration ID: ");
+                    m.markAttendance(session, regId);
+                    printSuccess(regId + " marked present for " + session);
+                    break;
+                }
+                case 2: {
+                    string eventId = readLine("  Event ID: ");
+                    string entrant = readLine("  Participant / Team ID: ");
+                    double score = readDouble("  Score (0-100): ", -1000.0, 1000.0);
+                    m.recordResult(eventId, entrant, score);
+                    printSuccess("Result saved and ranks updated");
+                    break;
+                }
+                case 3: {
+                    string eventId = readLine("  Event ID: ");
+                    m.approveResults(eventId);
+                    printSuccess("Results for " + eventId + " approved");
+                    break;
+                }
+                case 4: {
+                    EventManager::minAttendancePercent = readDouble("  Minimum attendance % for certificate: ", 1, 100);
+                    printSuccess("Certificate rule updated");
+                    break;
+                }
+                default: invalidOption(choice);
+            }
+        } catch (const ValidationError& ex) {
+            printError(ex.what());
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 6. reports
+static void reportMenu(EventManager& m) {
+    while (true) {
+        try {
+            int choice = menuChoice("REPORTS", ReportGenerator::reportNames, ReportGenerator::REPORT_COUNT);
+            if (choice == 0) return;
+            if (choice < 1 || choice > ReportGenerator::REPORT_COUNT) { invalidOption(choice); continue; }
+            ReportGenerator::reports[choice - 1](m);   // call through function pointer table
+        } catch (const ValidationError& ex) {
+            printError(ex.what());
+        }
+    }
+}
+
+// ---------------------------------------------------------------- main
+int main(int argc, char* argv[]) {
+    if (argc > 1 && string(argv[1]) == "--echo") g_echoInput = true;
+    EventManager manager;
+
+    printHeading("COLLEGE EVENT REGISTRATION & PARTICIPATION MANAGEMENT SYSTEM");
+    try {
+        FileManager::loadAll(manager);
+    } catch (const FileError& ex) {
+        cout << "  Continuing with the records loaded before the error.\n";
+    }
+
+    bool running = true;
+    while (running) {
+        cout << "\n";
+        printHeading("MAIN MENU");
+        cout << "  1. Venue Management\n  2. Event Management\n  3. Participant & Team Registration\n"
+             << "  4. Schedule & Resource Management\n  5. Attendance & Results\n  6. Reports\n"
+             << "  7. Save data\n  8. Recent activity\n  0. Save and Exit\n";
+        try {
+            int choice = readInt("  Enter choice: ");
+            switch (choice) {
+                case 1: venueMenu(manager); break;
+                case 2: eventMenu(manager); break;
+                case 3: participantMenu(manager); break;
+                case 4: scheduleMenu(manager); break;
+                case 5: attendanceMenu(manager); break;
+                case 6: reportMenu(manager); break;
+                case 7:
+                    FileManager::saveAll(manager);
+                    printSuccess("All records saved to text and binary files");
+                    break;
+                case 8: manager.showRecentActivity(8); break;
+                case 0: running = false; break;
+                default: invalidOption(choice);
+            }
+        } catch (const ValidationError& ex) {
+            printError(ex.what());
+        } catch (const FileError& ex) {
+            printError(ex.what());
+        } catch (const InputClosed&) {
+            running = false;
+        } catch (const exception& ex) {          // any other standard exception
+            printError(string("Unexpected error: ") + ex.what());
+        }
+    }
+    try {
+        FileManager::saveAll(manager);
+        cout << "  Data saved. Goodbye!\n";
+    } catch (const FileError& ex) {
+        printError(ex.what());
+    }
+    return 0;
+}
